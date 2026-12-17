@@ -77,17 +77,25 @@ def verify():
 def check_review():
     # A fixed read-only probe in the test process. It only records a rendered
     # fixture, never accepts code or paths from the window or over HTTP.
-    for face in ("front", "back"):
+    for face in ("front", "back", "rich"):
         dest = run / ("review-" + face + ".json")
         if (run / ("inspect-" + face)).is_file() and not dest.exists():
             def record(info, dest=dest):
                 if info and not dest.exists():
                     dest.write_text(json.dumps(info))
-            selector = ".af-" + face
+            selector = ".af-back .af-callout" if face == "rich" else ".af-" + face
             aqt.mw.web.evalWithCallback("""(() => {
-                const el = document.querySelector('%s');
+                const el = document.querySelector('%s')?.closest('.af');
                 if (!el || el.querySelector('.af-equation') && !el.querySelector('mjx-container')) return null;
+                const heading = el.querySelector('h3');
+                const color = heading && getComputedStyle(heading).color.match(/[0-9]+/g).map(Number);
+                const size = node => node && parseFloat(getComputedStyle(node).fontSize);
                 return {title: el.querySelector('h1,h2')?.textContent, topic: el.querySelector('.af-topic')?.textContent,
+                    titleSize: size(el.querySelector('h1,h2')), bodySize: size(el), sectionSize: size(heading),
+                    blue: color && color[2] > color[1] && color[1] > color[0],
+                    accent: !!el.querySelector('h1') && getComputedStyle(el.querySelector('h1'),'::after').width==='32px',
+                    callouts: el.querySelectorAll('.af-callout').length, folds: Array.from(el.querySelectorAll('details.af-callout'), e => e.open),
+                    code: !!el.querySelector('pre code'), mark: !!el.querySelector('mark'), strike: !!el.querySelector('s'),
                     equations: el.querySelectorAll('mjx-container').length,
                     error: !!el.querySelector('mjx-merror,[data-mjx-error]'),
                     images: Array.from(el.querySelectorAll('img'), im => im.naturalWidth),

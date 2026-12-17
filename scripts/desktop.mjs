@@ -25,9 +25,16 @@ try {
   const original = await source();
   const state = async () => JSON.parse(await readFile(join(plugin, "data.json"), "utf8"));
   page.setDefaultTimeout(9000);
-  page.on("pageerror", (e) =>
-    console.error("Renderer", (e.stack ?? e.message).replaceAll(key, "[redacted]").slice(0, 900)),
-  );
+  const rendererErrors = [];
+  const watchRenderer = (p) => {
+    p.on("pageerror", (e) => {
+      const message = (e.stack || e.message || e.name || "Unknown error").replaceAll(key, "[redacted]");
+      console.error("Renderer", message.slice(0, 900));
+      rendererErrors.push(message.slice(0, 900));
+    });
+  };
+  watchRenderer(page);
+  page.context().on("page", watchRenderer);
   page.on("console", (m) => {
     if (m.type() === "error") console.error(m.text().replaceAll(key, "[redacted]").slice(0, 300));
   });
@@ -54,6 +61,12 @@ try {
     10000,
   );
   const settings = windowSettings.locator(".af-settings");
+  const special = "物理特训::重点";
+  await call("createDeck", { deck: special });
+  assert.equal(await settings.locator(".af-advanced").evaluate((el) => el.open), false);
+  assert.equal(await settings.locator('input[type="password"]').isVisible(), false);
+  const parent = settings.getByPlaceholder("数理", { exact: true });
+  assert.equal(await parent.inputValue(), "数理");
   await settings.getByRole("button", { name: "选择", exact: true }).click();
   const picker = await until(
     async () => {
@@ -65,18 +78,77 @@ try {
   );
   await picker.locator(".prompt .suggestion-item").filter({ hasText: "公式" }).first().click();
   assert.equal(await settings.locator("input").first().inputValue(), "公式");
+  const settingsClip = await settings.evaluate((el) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    const bottom = el.lastElementChild.getBoundingClientRect().bottom;
+    return { x, y, width, height: Math.min(height, bottom - y + 40) };
+  });
+  await windowSettings.screenshot({ path: join(artifacts, "settings.png"), clip: settingsClip });
+  await settings.locator(".af-advanced > summary").click();
+  assert.equal(await settings.locator(".checkbox-container.is-enabled").count(), 0);
   await settings.locator('input[type="password"]').fill(key);
   await settings.getByRole("button", { name: "只读检查连接" }).click();
   await settings.locator(".af-connection").filter({ hasText: proof.profile }).waitFor();
+  await settings.locator(".af-advanced > summary").click();
+  const chooseDeck = async (container) => {
+    await container.getByRole("button", { name: "从 Anki 选择" }).click();
+    const win = await until(
+      async () => {
+        for (const p of page.context().pages())
+          if (await p.locator(".prompt .suggestion-item").count()) return p;
+      },
+      "No deck picker",
+      12000,
+    );
+    await win.locator(".prompt input").first().fill("重点");
+    await win.locator(".prompt .suggestion-item").filter({ hasText: special }).first().click();
+  };
+  await chooseDeck(settings);
+  assert.equal(await parent.inputValue(), special);
+  assert((await settings.innerText()).includes(special + "::光学"));
+  await parent.fill("数理");
+  assert(!(await call("deckNames")).includes(special + "::光学"));
+  pass(
+    "Simple settings and advanced defaults, searchable local decks and live destination preview required no Anki writes",
+  );
   await settings.getByRole("button", { name: "保存设置" }).click();
   await until(async () => await page.evaluate(() => !!app.plugins.plugins["anki-formulas"].key));
   assert.equal((await state()).settings.folder, "公式");
+  assert.equal((await state()).settings.previewFirst, false);
   assert(!(await readFile(join(plugin, "data.json"), "utf8")).includes(key));
   await page.evaluate(() => app.setting.close());
   if (page !== windowSettings && !windowSettings.isClosed())
     await until(() => windowSettings.isClosed(), "Settings still open", 5000);
   await page.bringToFront();
   pass("Settings UI selected a folder, checked the isolated profile and persisted no API key");
+  async function changePreview(enabled) {
+    await page.evaluate(async () => {
+      await app.setting.open();
+      await app.setting.openTabById("anki-formulas");
+    });
+    const win = await until(
+      async () => {
+        for (const p of page.context().pages()) if (await p.locator(".af-settings").count()) return p;
+      },
+      "Missing settings",
+      10000,
+    );
+    const form = win.locator(".af-settings");
+    await form.locator(".af-advanced > summary").click();
+    assert.equal(!!(await form.locator(".checkbox-container.is-enabled").count()), !enabled);
+    await form.locator(".checkbox-container").first().click();
+    await form.getByRole("button", { name: "保存设置" }).click();
+    await until(
+      async () =>
+        (await state()).settings.previewFirst === enabled &&
+        !(await page.evaluate(() => app.plugins.plugins["anki-formulas"].busy)),
+      "Preview preference not saved",
+      5000,
+    );
+    await page.evaluate(() => app.setting.close());
+    if (page !== win && !win.isClosed()) await until(() => win.isClosed(), "Settings still open", 5000);
+    await page.bringToFront();
+  }
   async function open(path) {
     await page.evaluate(async (path) => {
       const file = app.vault.getFileByPath(path);
@@ -143,19 +215,74 @@ try {
   assert.match(first.question, /<main class="af af-front"/);
   assert(!first.question.includes('class="af-equation"'));
   assert.match(first.answer, /class="af-equation"/);
+  for (const side of [first.question, first.answer])
+    assert.equal((side.match(/<a class="af-search"/g) ?? []).length, 1);
   assert.match(note.fields.笔记.value, /af_[0-9a-f]{64}\.png/);
   assert(!JSON.stringify(notes).includes("file:///"));
   await json(join(artifacts, "first-card.json"), first);
   pass(
     "Folder command created three ID-linked notes, one card each, with the correct deck, tag and local image",
   );
-  await review("sync-current");
+  await review("preview-current");
   assert.equal(await modal.locator(".af-row-same").count(), 3);
   await apply();
   await close();
   assert.deepEqual(await call("findNotes", { query: "" }), ids);
   assert.equal((await state()).binding.profile, proof.profile);
+  await command("sync-current");
+  await until(
+    async () => !(await page.evaluate(() => app.plugins.plugins["anki-formulas"].busy)),
+    "Default one-click sync timed out",
+    16000,
+  );
+  assert.equal(await modal.count(), 0);
+  await page.locator(".notice").filter({ hasText: "未变 3" }).first().waitFor();
+  assert.deepEqual(await call("findNotes", { query: "" }), ids);
+  pass("Default settings required first-run confirmation and then synchronized directly");
   pass("Current-document resync was idempotent");
+  const legacy = JSON.parse(await readFile("tests/v1-model.json", "utf8"));
+  const name = legacy.modelName;
+  const stockStyle = (await call("modelStyling", { modelName: name })).css;
+  const stockCard = (await call("modelTemplates", { modelName: name })).公式;
+  assert.equal(stockCard.Front, legacy.cardTemplates[0].Front);
+  const putCss = (css) => call("updateModelStyling", { model: { name, css } });
+  const putBack = (Back) =>
+    call("updateModelTemplates", { model: { name, templates: { 公式: { Back } } } });
+  const getCss = async () => (await call("modelStyling", { modelName: name })).css;
+  await putBack(legacy.cardTemplates[0].Back);
+  await putCss(legacy.css);
+  await review("preview-current");
+  assert.equal(await modal.locator(".af-style-info").count(), 1);
+  await close();
+  assert.equal(await getCss(), legacy.css);
+  assert.equal((await call("modelTemplates", { modelName: name })).公式.Back, legacy.cardTemplates[0].Back);
+  await review("sync-current");
+  assert.equal(await modal.locator(".af-apply").innerText(), "同步并更新外观");
+  await page.locator(".notice").filter({ hasText: "未变 3" }).first().waitFor({ state: "hidden" });
+  await screenshot("appearance");
+  await apply();
+  await close();
+  assert.equal(await getCss(), stockStyle);
+  assert.deepEqual((await call("modelTemplates", { modelName: name })).公式, stockCard);
+  assert.deepEqual(
+    (await info(ids)).map((n) => n.cards),
+    notes.map((n) => n.cards),
+  );
+  pass(
+    "Original v1.0 model stayed unchanged after cancellation and upgraded on confirmation without replacing cards",
+  );
+  await changePreview(true);
+  const personal = legacy.css + "\\n/* personal */";
+  await putCss(personal);
+  await putBack(legacy.cardTemplates[0].Back);
+  assert.match(await review("sync-current"), /保留现有卡片外观/);
+  await apply();
+  await close();
+  assert.equal(await getCss(), personal);
+  assert.equal((await call("modelTemplates", { modelName: name })).公式.Back, legacy.cardTemplates[0].Back);
+  await putCss(stockStyle);
+  await putBack(stockCard.Back);
+  pass("A personalized stylesheet blocked changes to both original CSS and answer template");
   const cards = await call("cardsInfo", { cards: notes.flatMap((n) => n.cards) });
   await json(join(artifacts, "cards.json"), cards);
   const inspect = async (face) => {
@@ -166,7 +293,7 @@ try {
       15000,
     );
     console.log("Anki renderer", face, rendered);
-    assert.equal(rendered.topic, "光学");
+    assert.equal(rendered.topic, face === "rich" ? "波动光学" : "光学");
     assert.equal(rendered.error, false);
     return rendered;
   };
@@ -178,6 +305,10 @@ try {
   assert(await call("guiShowAnswer"));
   const back = await inspect("back");
   assert.equal(front.title, back.title);
+  assert.equal(front.search, back.search);
+  assert.equal(front.accent, true);
+  if (back.sections > 0)
+    assert(back.blue && back.sectionSize < back.titleSize && back.sectionSize > back.bodySize);
   assert(back.equations >= 1);
   if (back.title === "折射定律") assert.deepEqual(back.images, [920]);
   await json(join(artifacts, "review.json"), { front, back });
@@ -328,25 +459,7 @@ try {
   await runCurrent({ ".af-row-same": 1, ".af-row-create": 1 });
   assert.equal((await call("findNotes", { query: "" })).length, 4);
   pass("Real insert command and partial retry after a missing diagram created only the failed note");
-  await page.evaluate(async () => {
-    await app.setting.open();
-    await app.setting.openTabById("anki-formulas");
-  });
-  const secondSettings = await until(
-    async () => {
-      for (const p of page.context().pages()) if (await p.locator(".af-settings").count()) return p;
-    },
-    "Missing settings",
-    10000,
-  );
-  const form = secondSettings.locator(".af-settings");
-  await form.locator(".checkbox-container").first().click();
-  await form.getByRole("button", { name: "保存设置" }).click();
-  await until(async () => !(await state()).settings.previewFirst, "Preview preference not saved", 5000);
-  await page.evaluate(() => app.setting.close());
-  if (page !== secondSettings && !secondSettings.isClosed())
-    await until(() => secondSettings.isClosed(), "Settings still open", 5000);
-  await page.bringToFront();
+  await changePreview(false);
   await changeText("y=2", "y=9");
   await command("sync-current");
   await until(
@@ -359,6 +472,98 @@ try {
   assert(finalNotes.some((n) => n.fields.公式.value.includes("y=9")));
   assert.equal(finalNotes.length, 4);
   pass("One-click mode updated exactly one formula through the registered current-file command");
+  const richFile = "波动光学.md";
+  const richSource = await readFile(join("examples", richFile), "utf8");
+  await page.evaluate(
+    async ({ file, md }) => {
+      await app.vault.create(file, md);
+    },
+    { file: richFile, md: richSource },
+  );
+  await open(richFile);
+  const fileDeck = page.locator(".af-file-deck");
+  async function showFileDeck(path) {
+    await page.evaluate(async (path) => {
+      const explorer = app.workspace.getLeavesOfType("file-explorer")[0];
+      if (explorer) {
+        await app.workspace.revealLeaf(explorer);
+        await explorer.view.revealInFolder?.(app.vault.getFileByPath(path));
+      }
+    }, path);
+    await page.locator(`.nav-file-title[data-path="${path}"]`).first().click({ button: "right" });
+    await page.locator(".menu-item").filter({ hasText: "指定 Anki 牌组" }).first().click();
+    await fileDeck.waitFor();
+  }
+  await showFileDeck(richFile);
+  await chooseDeck(fileDeck);
+  assert.equal(await fileDeck.locator("input").inputValue(), special);
+  await fileDeck.screenshot({ path: join(artifacts, "file-deck.png") });
+  await fileDeck.getByRole("button", { name: "保存", exact: true }).click();
+  await fileDeck.waitFor({ state: "hidden" });
+  assert.equal((await state()).settings.fileDecks[richFile], special);
+  assert.equal(await readFile(join(vault, richFile), "utf8"), richSource);
+  await open(richFile);
+  assert((await review("preview-current")).includes("新卡 → " + special));
+  await close();
+  await page.locator('[aria-label="公式同步 · 当前文档"]').first().click();
+  await until(
+    async () =>
+      (await call("findNotes", { query: "" })).length === 5 &&
+      !(await page.evaluate(() => app.plugins.plugins["anki-formulas"].busy)),
+    "Ribbon sync failed",
+    25000,
+  );
+  const specialNotes = await info(await call("findNotes", { query: 'deck:"' + special + '"' }));
+  assert.equal(specialNotes.length, 1);
+  const rich = specialNotes[0];
+  assert.deepEqual(rich.tags, [special]);
+  const richCard = (await call("cardsInfo", { cards: rich.cards }))[0];
+  assert.equal(richCard.deckName, special);
+  assert.equal(richCard.fields.学科.value, "波动光学");
+  assert.match(richCard.answer, /<details class="af-callout" data-callout="tip" open/);
+  assert.match(richCard.answer, /<code class="language-python">/);
+  await json(join(artifacts, "rich-card.json"), richCard);
+  pass(
+    "The right-click deck override and actual ribbon button created one card in the exact deck with the file topic",
+  );
+  assert(await call("guiDeckReview", { name: special }));
+  await until(() => call("guiCurrentCard"));
+  assert(await call("guiShowAnswer"));
+  const richBack = await inspect("rich");
+  assert.equal(richBack.callouts, 3);
+  assert.deepEqual(richBack.folds, [true, false]);
+  assert(
+    richBack.blue && richBack.sectionSize < richBack.titleSize && richBack.sectionSize > richBack.bodySize,
+  );
+  assert(richBack.code && richBack.mark && richBack.strike && richBack.equations >= 2);
+  assert.equal(new URL(richBack.search).searchParams.get("q"), richBack.title);
+  await json(join(artifacts, "rich-review.json"), richBack);
+  await call("guiDeckBrowser");
+  pass(
+    "The desktop Anki reviewer displayed blue headings, back search, three callout modes, highlight, strike and code",
+  );
+  const renamed = "新版波动光学.md";
+  await page.evaluate(
+    async ([from, to]) => app.fileManager.renameFile(app.vault.getFileByPath(from), to),
+    [richFile, renamed],
+  );
+  await until(async () => (await state()).settings.fileDecks[renamed] === special);
+  await showFileDeck(renamed);
+  assert.equal(await fileDeck.locator("input").inputValue(), special);
+  await fileDeck.getByRole("button", { name: "恢复默认" }).click();
+  await fileDeck.getByRole("button", { name: "保存", exact: true }).click();
+  await fileDeck.waitFor({ state: "hidden" });
+  assert.deepEqual((await state()).settings.fileDecks, {});
+  await open(renamed);
+  await review("preview-current");
+  await apply();
+  await close();
+  assert.equal((await call("cardsInfo", { cards: rich.cards }))[0].deckName, special);
+  assert.equal((await call("findNotes", { query: "" })).length, 5);
+  pass(
+    "Renaming the document carried its override, and restoring automatic naming did not move existing cards",
+  );
+  assert.deepEqual(rendererErrors, []);
   const pluginSha256 = createHash("sha256")
     .update(await readFile(join(plugin, "main.js")))
     .digest("hex");

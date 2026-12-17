@@ -26,6 +26,8 @@ export class Lab implements Workspace {
   profile = "Test";
   models: string[] = [];
   fields: string[] = [...FIELDS];
+  template = { ...modelParams.cardTemplates[0]! };
+  css = modelParams.css;
   decks: string[] = [];
   requests: string[] = [];
   writes: string[] = [];
@@ -80,7 +82,9 @@ export class Lab implements Workspace {
       case "modelFieldNames":
         return this.fields;
       case "modelTemplates":
-        return { 公式: modelParams.cardTemplates[0] };
+        return { 公式: { ...this.template } };
+      case "modelStyling":
+        return { css: this.css };
       case "findNotes": {
         assert.match(p.query, /"note:数理公式 · Obsidian v1" \(?"FormulaID:[a-f0-9-]{36}"/);
         return Array.from(this.notes.values())
@@ -105,6 +109,15 @@ export class Lab implements Workspace {
     }
     this.writes.push(action);
     switch (action) {
+      case "updateModelStyling":
+        assert.equal(p.model.name, MODEL);
+        this.css = p.model.css;
+        return null;
+      case "updateModelTemplates":
+        assert.equal(p.model.name, MODEL);
+        assert.deepEqual(Object.keys(p.model.templates.公式), ["Back"]);
+        this.template.Back = p.model.templates.公式.Back;
+        return null;
       case "createModel":
         this.models.push(p.modelName);
         return 2000;

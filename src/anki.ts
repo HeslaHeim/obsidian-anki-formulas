@@ -1,5 +1,5 @@
 import { request } from "node:http";
-import { modelParams } from "./card";
+import { back, css, front, modelParams } from "./card";
 import {
   FIELDS,
   MODEL,
@@ -20,6 +20,9 @@ type Action =
   | "modelNames"
   | "modelFieldNames"
   | "modelTemplates"
+  | "modelStyling"
+  | "updateModelTemplates"
+  | "updateModelStyling"
   | "deckNames"
   | "findNotes"
   | "notesInfo"
@@ -112,7 +115,13 @@ export interface Remote {
   values: Values;
 }
 
+export type Appearance = "new" | "current" | "upgrade" | "custom";
+// Hashes of the exact v1.0.0 / v1.0.1 defaults. Never overwrite unrecognized HTML or CSS.
+const oldBack = "7c1fd7955afc694f0407fd78c092282ca76f9f5d75094018379c355b02183fd6";
+const oldCss = "5df93a803e57cff9350a44f99b3656a4eb519cba4a544e01ded4e5ba3c962fff";
+
 export class Anki {
+  appearance: Appearance = "new";
   private decks = new Set<string>();
   private modelExists = false;
   private verifiedMedia = new Set<string>();
@@ -147,11 +156,28 @@ export class Anki {
     const models = await this.call<string[]>("modelNames");
     if (!Array.isArray(models)) throw new Error("无法读取笔记类型列表。");
     this.modelExists = models.includes(MODEL);
+    this.appearance = "new";
     if (this.modelExists) await this.checkModel();
-    const decks = await this.call<string[]>("deckNames");
-    if (!Array.isArray(decks)) throw new Error("无法读取牌组列表。");
-    this.decks = new Set(decks);
+    this.decks = new Set(await this.readDecks());
     return this.binding;
+  }
+
+  private async readDecks(): Promise<string[]> {
+    const decks = await this.call<string[]>("deckNames");
+    if (!Array.isArray(decks) || !decks.every((d) => typeof d === "string" && d.trim()))
+      throw new Error("无法读取牌组列表。");
+    return decks;
+  }
+
+  async listDecks(expected?: Binding) {
+    const binding = await this.identify(expected);
+    const decks = await this.readDecks();
+    await this.identify(binding);
+    const collator = new Intl.Collator("zh-CN", { numeric: true });
+    return {
+      profile: binding.profile,
+      decks: [...new Set(decks)].sort(collator.compare),
+    };
   }
 
   private async checkModel() {
@@ -170,6 +196,42 @@ export class Anki {
     ) {
       throw new Error(`“${MODEL}”的字段或卡片数量不兼容。未覆盖已有模板，请先核对笔记类型。`);
     }
+    const template = templates["公式"];
+    this.appearance = "custom";
+    if (
+      template?.Front !== front ||
+      typeof template.Back !== "string" ||
+      fields.length !== FIELDS.length ||
+      FIELDS.some((field, i) => field !== fields[i])
+    )
+      return;
+    const style = await this.call<{ css: string }>("modelStyling", params);
+    if (typeof style?.css !== "string") return;
+    const needsBack = sha(template.Back) === oldBack;
+    const needsCss = sha(style.css) === oldCss;
+    if ((!needsBack && template.Back !== back) || (!needsCss && style.css !== css)) return;
+    this.appearance = needsBack || needsCss ? "upgrade" : "current";
+    return { needsBack, needsCss };
+  }
+
+  async upgradeAppearance() {
+    const check = async () => {
+      const pending = await this.checkModel();
+      if (!pending) throw new Error("卡片模板或样式已变动，保留当前版本，请重新预览。");
+      return pending;
+    };
+    let pending = await check();
+    if (pending.needsBack) {
+      await this.write("updateModelTemplates", {
+        model: { name: MODEL, templates: { 公式: { Back: back } } },
+      });
+      pending = await check();
+    }
+    if (pending.needsCss) {
+      await this.write("updateModelStyling", { model: { name: MODEL, css } });
+      pending = await check();
+    }
+    if (pending.needsBack || pending.needsCss) throw new Error("卡片外观尚未完成更新。请重新预览后重试。");
   }
 
   async prepare(deck: string) {

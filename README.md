@@ -1,15 +1,15 @@
 # 公式同步 · Anki
 
-在 Obsidian 按学科写公式，在桌面 Anki 里复习。插件只在你下达命令时连接这台电脑的 AnkiConnect。每条公式对应一条笔记、一张卡。
+在 Obsidian 写公式，保存后点左侧的图层按钮，就能在 Anki 复习。每条公式生成一条笔记、一张卡。插件只在你主动操作时连接这台电脑的 AnkiConnect。
 
-[下载安装包](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/download/v1.0.0/anki-formulas-1.0.0.zip) · [完整示例、源码与校验文件](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/tag/v1.0.0) · [卡片预览](docs/images/phone-pair.png)
+[下载安装包](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/download/v1.1.0/anki-formulas-1.1.0.zip) · [源码、示例及校验文件](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/tag/v1.1.0) · [使用指南](docs/使用指南.md) · [卡片预览](docs/images/phone-pair.png)
 
 ## 从这里开始
 
-1. 解压 `anki-formulas-1.0.0.zip`，把整个 `anki-formulas` 文件夹复制到目标库的 `.obsidian/plugins/` 下。目录里应直接看见 `main.js`、`manifest.json`、`styles.css`。完整版的 `release/` 目录也包含此安装包。
+1. 解压 `anki-formulas-1.1.0.zip`，将整个 `anki-formulas` 文件夹放到目标库的 `.obsidian/plugins/` 里。**从旧版升级时，保留原有的 `data.json`。**
 2. 在 Obsidian 的第三方插件列表中启用 **公式同步 · Anki**。打开桌面 Anki，切换到你打算使用的用户配置，确认已启用 [AnkiConnect](https://ankiweb.net/shared/info/2055492159)。
-3. 打开插件设置，点 **选择**，选定公式文件夹。点 **只读检查连接**，确认显示的配置名，然后点 **保存设置**。保留现有端口、密钥及安全设置。
-4. 在 `光学.md` 的空白行按 `Ctrl+P`，执行 **插入公式块**。填入名称和公式，保存。首次建议执行 **预览当前文档**，核对目标和变更后点击 **同步安全字段**。
+3. 在[设置](docs/images/settings.png)里选择**公式文件夹**。默认父牌组为 `数理`，也可从 Anki 选择。点 **保存设置**。使用密钥或自定义端口时再展开「高级设置」。
+4. 在 `光学.md` 里写下方的公式，或按 `Ctrl+P` 选择 **插入公式块**。保存后点左侧图层按钮，首次核对 Anki 用户和目标牌组，再确认同步。
 
 ```markdown
 ### 折射定律
@@ -24,16 +24,24 @@ $$
 
 **笔记**
 
-角度从法线量起。
+> [!tip]- 角度怎么量？
+> 入射角和折射角都从**法线**量起。
 ```
 
-推导、笔记连同标签行都可以省去。二至五级标题均可用。默认插入三级标题，这样二级标题可以留给章节。标题下直接写数学式或嵌入图片即可。文件名决定新卡的学科，例如 `光学.md` 会得到牌组与标签 `数理::光学`。
+推导和笔记都可以省去。公式标题支持二至五级，默认插入三级标题，二级标题可以留给章节。加粗、删除线、高亮、文字颜色、列表、代码块、行间空白和可折叠 Callout 的写法见[波动光学示例](examples/波动光学.md)和[卡面效果](docs/images/phone-rich-open.png)。
+
+## 牌组怎么选
+
+- **按学科自动分类**。`光学.md` 的新卡默认进入 `数理::光学`，卡面左上角显示「光学」。
+- **单独指定一个文档**。在文件列表右键点文档 → [指定 Anki 牌组](docs/images/file-deck.png)。选择或输入完整牌组名，保存后直接放进该牌组。想改回按学科分类，点「恢复默认」并保存。
+- 只有新卡使用新设置。已有卡片保留原来的牌组、标签和复习进度。
 
 ## 需要知道的保护机制
 
 - 预览不写入。首次确认同步会在新公式标题下插入一行隐藏的 `FormulaID` 注释，并把同步基准存入插件目录下的 `data.json`。请保留并备份它们。移动或改名时连同注释一起移动。
 - 同一字段在两边都改过时，插件保留 Anki 内容并显示冲突，继续处理其他安全字段。反复执行不会清除冲突。没有自动删除、重建已删卡或远程同步命令。
-- 卡片使用内置 MathJax，媒体从 Anki 媒体库加载。右上放大镜只有在点按时才访问你设置的 HTTPS 搜索引擎。
+- 卡片使用内置 MathJax，媒体从 Anki 媒体库加载。正反面右上角的放大镜都只在点按时搜索公式名。
+- 从 1.0 升级时，插件会在预览里提示[更新原版外观](docs/images/appearance.png)。自行改过的卡片模板和样式会保留。
 
 ## 文档与示例
 

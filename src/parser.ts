@@ -29,6 +29,16 @@ export function idLine(id: string): string {
   return `<!-- anki-formula: ${id} -->`;
 }
 
+// Empty padding around field labels belongs to the template. Inside a field,
+// indentation, tabs, literal spaces, and successive blank lines are content.
+function fieldText(lines: string[]) {
+  let first = 0,
+    last = lines.length;
+  while (first < last && !lines[first]!.trim()) first++;
+  while (last > first && !lines[last - 1]!.trim()) last--;
+  return lines.slice(first, last).join("\n");
+}
+
 // Line numbers always refer to the original document, including YAML and empty lines.
 export function addIds(source: string, insertions: Map<number, string>): string {
   return source.replace(
@@ -84,6 +94,9 @@ function visibleLines(lines: string[]): (boolean | null)[] {
         return null;
       }
     }
+    // An indented code example can include an unmatched display delimiter.
+    // It must not consume subsequent field labels or the next card.
+    if (/^(?: {4}|\t)/.test(line)) return false;
     if (t.startsWith("$$") && !t.slice(2).includes("$$")) display = "$$";
     if (t.startsWith("\\[") && !t.slice(2).includes("\\]")) display = "\\]";
     return true;
@@ -111,9 +124,10 @@ export function parseDocument(source: string): DocumentScan {
   function finish() {
     if (!current) return;
     const { line, title, id, values, marked } = current;
-    const formula = values.公式.join("\n").trim();
-    if (id || marked || current.problem || formulaStart.test(formula)) {
-      const empty = !formula || /^\$\$\s*\$\$$/.test(formula) || /^\\\[\s*\\\]$/.test(formula);
+    const formula = fieldText(values.公式);
+    const check = formula.trim();
+    if (id || marked || current.problem || formulaStart.test(check)) {
+      const empty = !check || /^\$\$\s*\$\$$/.test(check) || /^\\\[\s*\\\]$/.test(check);
       const problem =
         current.problem ??
         (empty
@@ -127,8 +141,8 @@ export function parseDocument(source: string): DocumentScan {
         text: {
           展示名: title,
           公式: formula,
-          推导: values.推导.join("\n").trim(),
-          笔记: values.笔记.join("\n").trim(),
+          推导: fieldText(values.推导),
+          笔记: fieldText(values.笔记),
         },
         problem,
       });
@@ -175,7 +189,7 @@ export function parseDocument(source: string): DocumentScan {
       continue;
     }
     if (!current) continue;
-    const m = visible[i] && label.exec(t);
+    const m = visible[i] && !/^(?: {4}|\t)/.test(line) && label.exec(t);
     if (sub || m) {
       const key = (sub ? sub[1] : m && (m[1] ?? m[2])) as Exclude<Content, "展示名">;
       if (current.seen.has(key) || (key === "公式" && current.values.公式.join("").trim()))

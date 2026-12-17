@@ -82,12 +82,16 @@ export class Review extends Modal {
     const { contentEl: el, plan } = this;
     const counts = totals(plan);
     const done = plan.completed;
+    const decks = new Set(
+      plan.rows.filter((row) => row.status === "create" && row.local).map((row) => row.local!.deck),
+    );
     this.setTitle(done ? "同步结果" : "同步预览");
     el.createDiv({
       cls: "af-target",
       text: [
         this.folder ? `文件夹 · ${counts.files} 个文档` : plan.scope[0],
         plan.binding ? `本机 Anki · ${plan.binding.profile}` : "",
+        decks.size === 1 ? `新卡 → ${[...decks][0]}` : decks.size ? `新卡 → ${decks.size} 个牌组` : "",
       ]
         .filter(Boolean)
         .join("　/　"),
@@ -117,6 +121,16 @@ export class Review extends Modal {
       lines.push("只更新安全字段，不删除卡片。");
       el.createEl("p", { cls: "af-help", text: lines.join("") });
     }
+    if (plan.appearance === "upgrade") {
+      el.createEl("p", {
+        cls: "af-style-info",
+        text: done
+          ? "已更新默认卡片外观。"
+          : "确认后将更新此笔记类型下所有卡片的原版外观，补上背面搜索按钮，放大「推导」「笔记」并改为蓝色。",
+      });
+    } else if (plan.appearance === "custom") {
+      el.createEl("p", { cls: "af-help", text: "检测到自定义模板或样式。保留现有卡片外观，仅同步内容。" });
+    }
     if (counts.conflict)
       el.createEl("p", {
         cls: "af-help",
@@ -130,7 +144,12 @@ export class Review extends Modal {
     if (allow) {
       const button = actions.createEl("button", {
         cls: "mod-cta af-apply",
-        text: counts.create + counts.update ? "同步安全字段" : "核对同步记录",
+        text:
+          plan.appearance === "upgrade"
+            ? "同步并更新外观"
+            : counts.create + counts.update
+              ? "同步安全字段"
+              : "核对同步记录",
       });
       button.onclick = () => {
         this.release?.(true);

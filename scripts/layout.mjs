@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
 import { readFile, writeFile, readdir, stat, mkdir } from "node:fs/promises";
-import { resolve, join, basename } from "node:path";
+import { resolve, join, basename, dirname } from "node:path";
 import assert from "node:assert/strict";
 
 const lab = resolve(".lab");
@@ -14,6 +14,7 @@ for (const dir of await readdir(lab))
 const result = candidates.sort((a, b) => b.mtime - a.mtime)[0];
 assert(result, "Run npm run test:desktop first");
 const cards = JSON.parse(await readFile(result.path, "utf8"));
+const rich = JSON.parse(await readFile(join(dirname(result.path), "rich-card.json"), "utf8"));
 const main = cards.find((c) => c.fields.展示名.value === "折射定律");
 const long = cards.find((c) => c.fields.展示名.value === "全反射的临界角");
 const bare = cards.find((c) => c.fields.展示名.value.includes("真空"));
@@ -62,7 +63,7 @@ await context.route("**/*", async (route) => {
   return route.fulfill({ status: 404, body: "" });
 });
 const measurements = [];
-async function render(side, width, height, dark, key) {
+async function render(side, width, height, dark, key, topic = "光学") {
   await page.setViewportSize({ width, height });
   content = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <script src="/_anki/js/mathjax.js"></script>
@@ -84,6 +85,11 @@ async function render(side, width, height, dark, key) {
       scroll: document.documentElement.scrollWidth,
       text: size(".af"),
       heading: size("h1,h2"),
+      accent: q("h1") && getComputedStyle(q("h1"), "::after").width,
+      isFront: !!q(".af-front"),
+      sectionSize: size("h3"),
+      sectionColor: q("h3") && getComputedStyle(q("h3")).color,
+      search: q(".af-search")?.getAttribute("href"),
       math: q("mjx-container")?.textContent !== undefined,
       display: box(".af-equation")?.width,
       sections: document.querySelectorAll(".af section").length,
@@ -100,12 +106,21 @@ async function render(side, width, height, dark, key) {
   assert.equal(metrics.width, width);
   assert.equal(metrics.scroll, width);
   assert.equal(metrics.error, false);
-  assert.equal(metrics.topic, "光学");
+  assert.equal(metrics.topic, topic);
   assert(metrics.heading > metrics.text);
-  if (metrics.icon) {
-    assert(metrics.icon >= 44 && metrics.iconHeight >= 44);
+  assert(metrics.icon >= 44 && metrics.iconHeight >= 44);
+  assert.match(metrics.search, /^https:\/\//);
+  if (metrics.isFront) {
+    assert.equal(metrics.accent, "32px");
     assert.equal(metrics.sections, 0);
-  } else assert(metrics.math);
+  } else {
+    assert(metrics.math);
+    if (metrics.sections) {
+      assert(metrics.sectionSize > metrics.text && metrics.sectionSize < metrics.heading);
+      const [r, g, b] = metrics.sectionColor.match(/\d+/g).map(Number);
+      assert(b > g && g > r);
+    }
+  }
   if (metrics.image) {
     assert(metrics.image <= Math.min(metrics.natural, width - 32, 460));
     assert(Math.abs(metrics.image / metrics.imageH - 2) < 0.02);
@@ -116,18 +131,20 @@ async function render(side, width, height, dark, key) {
 }
 
 try {
-  for (const [width, height, dark, code] of [
+  const viewports = [
     [320, 568, true, "small"],
     [390, 844, true, "phone"],
     [768, 1024, true, "tablet"],
     [1024, 768, false, "light"],
     [1366, 768, true, "desktop"],
     [844, 390, false, "wide"],
-  ]) {
-    await render(main.question, width, height, dark, code + "-front");
+  ];
+  for (const [width, height, dark, code] of viewports) {
+    const front = await render(main.question, width, height, dark, code + "-front");
     assert.equal(calls.length, 0);
     const back = await render(main.answer, width, height, dark, code + "-back");
     assert.equal(back.sections, 2);
+    assert.equal(back.search, front.search);
     assert.equal(back.natural, 920);
     assert.equal(await page.locator("details").count(), 0);
     const detail = await render(long.answer, width, height, dark, code + "-closed");
@@ -142,6 +159,49 @@ try {
       await page.screenshot({ path: join(out, "phone-open.png"), fullPage: true, scale: "css" });
     const empty = await render(bare.answer, width, height, dark, code + "-bare");
     assert.equal(empty.sections, 0);
+    const richView = await render(rich.answer, width, height, dark, code + "-rich", "波动光学");
+    assert.equal(richView.sections, 2);
+    const panels = page.locator("details.af-callout");
+    assert(
+      await panels
+        .locator("summary")
+        .evaluateAll((labels) => labels.every((el) => el.getBoundingClientRect().height >= 44)),
+    );
+    const gap = await page.locator(".af-note .af-text > ol").evaluate((el) => {
+      const prev = el.previousElementSibling;
+      return (
+        (el.getBoundingClientRect().top - prev.getBoundingClientRect().bottom) /
+        parseFloat(getComputedStyle(prev).lineHeight)
+      );
+    });
+    assert(Math.abs(gap - 1) < 0.02, `One blank line expected, measured ${gap}`);
+    assert.deepEqual(await panels.evaluateAll((nodes) => nodes.map((n) => n.open)), [true, false]);
+    assert.equal(await page.locator("div.af-callout").count(), 1);
+    assert.equal(await page.locator(".af-text mark").innerText(), "小角度");
+    assert.equal(await page.locator(".af-text s").innerText(), "单缝宽度");
+    assert.equal(await page.locator(".af-text ol li").count(), 2);
+    assert.equal(
+      await page
+        .locator('.af-text span[style*="color:#df7951"]')
+        .evaluate((el) => getComputedStyle(el).color),
+      "rgb(223, 121, 81)",
+    );
+    const spaces = await page
+      .locator('.af-text span[style*="pre-wrap"]')
+      .first()
+      .evaluate((el) => [el.textContent, getComputedStyle(el).whiteSpace]);
+    assert.deepEqual(spaces, ["   ", "pre-wrap"]);
+    assert.equal(await page.locator(".af-callout pre").isVisible(), false);
+    await panels.last().locator("summary").tap();
+    await page.locator(".af-callout pre").waitFor({ state: "visible" });
+    assert((await page.locator(".af-callout pre").innerText()).includes("dx = wavelength * L / d"));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    if (code === "phone" || code === "light") {
+      await page.screenshot({ path: join(out, code + "-rich-open.png"), fullPage: true, scale: "css" });
+    }
+    await panels.first().locator("summary").tap();
+    assert.deepEqual(await panels.evaluateAll((nodes) => nodes.map((n) => n.open)), [false, true]);
+    assert.equal(calls.length, 0);
     console.log(
       "PASS",
       code,
@@ -156,6 +216,22 @@ try {
     );
   }
   const wide = Array.from({ length: 55 }, (_, i) => "x_{" + i + "}").join("+");
+  await render(
+    rich.answer.replace("wavelength = 600e-9", "wavelength = " + "2 + ".repeat(100) + "1"),
+    320,
+    568,
+    true,
+    "stress-code",
+    "波动光学",
+  );
+  await page.locator('details.af-callout[data-callout="example"] summary').tap();
+  assert(
+    await page
+      .locator(".af-callout pre")
+      .evaluate((el) => el.scrollWidth > el.clientWidth + 100 && getComputedStyle(el).overflowX === "auto"),
+  );
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await page.screenshot({ path: join(out, "stress-code.png"), fullPage: true, scale: "css" });
   const wideDisplay = main.answer.replace(/\\\[[^]*?\\\]/, "\\[" + wide + "\\]");
   const tiny = await page.evaluate(() => {
     const c = document.createElement("canvas");
@@ -194,17 +270,30 @@ try {
     true,
     "stress-title",
   );
-  await render(main.question, 390, 844, true, "");
   assert.equal(calls.length, 0);
-  await page
-    .locator("a.af-search")
-    .tap({ noWaitAfter: true })
-    .catch((e) => {
-      if (!calls.length) throw e;
-    });
-  await page.waitForTimeout(150);
-  assert.equal(calls.length, 1);
-  assert.equal(new URL(calls[0]).searchParams.get("q"), "折射定律");
+  for (const [width, height, dark, code] of viewports) {
+    for (const [label, face] of [
+      ["front", main.question],
+      ["back", main.answer],
+    ]) {
+      const i = calls.length;
+      await render(face, width, height, dark, "");
+      assert.equal(calls.length, i);
+      await page
+        .locator("a.af-search")
+        .tap({ noWaitAfter: true })
+        .catch((e) => {
+          if (calls.length === i) throw e;
+        });
+      await page.waitForTimeout(150);
+      assert.equal(calls.length, i + 1);
+      const link = new URL(calls[i]);
+      assert.equal(link.protocol, "https:");
+      assert.equal(link.searchParams.get("q"), "折射定律");
+      measurements.at(-1).key = code + "-tap-" + label;
+    }
+  }
+  assert.equal(calls.length, 2 * viewports.length);
   assert.deepEqual(errors, []);
   await writeFile(
     join(out, "layout.json"),
@@ -219,7 +308,10 @@ try {
       2,
     ),
   );
-  console.log("PASS No search on load, one intercepted HTTPS navigation on tap.", browser.version());
+  console.log(
+    "PASS Both sides work, no search on load, one intercepted HTTPS request per tap.",
+    browser.version(),
+  );
 } finally {
   await browser.close();
 }

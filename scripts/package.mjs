@@ -48,6 +48,7 @@ const paths = [
   ".gitattributes",
   "templates/公式块.md",
   "examples/光学.md",
+  "examples/波动光学.md",
   "examples/折射示意.png",
   "test-vault/开始.md",
   "test-vault/公式/光学.md",
@@ -63,6 +64,7 @@ for (const folder of ["src", "scripts", "tests", "docs", "docs/images", "docs/re
 for (const path of paths.sort()) full[name + "/" + path] = await readFile(path);
 for (const file of [
   "examples/光学.md",
+  "examples/波动光学.md",
   "test-vault/公式/光学.md",
   "templates/公式块.md",
   "test-vault/模板/公式块.md",

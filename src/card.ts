@@ -13,7 +13,7 @@ export const front = `<main class="af af-front" lang="zh-CN">
 </main>`;
 
 export const back = `<main class="af af-back" lang="zh-CN">
-  <header>${subject}</header>
+  <header>${subject}${search}</header>
   <h2>{{展示名}}</h2>
   <div class="af-equation">{{公式}}</div>
   {{#推导}}<section><h3>推导</h3><div class="af-text">{{推导}}</div></section>{{/推导}}
@@ -23,7 +23,8 @@ export const back = `<main class="af af-back" lang="zh-CN">
 export const css = `.card {
   --af-bg: #f7f9fb; --af-fg: #192732; --af-sub: #3a4f5c;
   --af-line: #dde5e9; --af-accent: #006f68; --af-tint: #e1f1ed;
-  --af-plate: #fff; --af-edge: #d6e7e5;
+  --af-plate: #fff; --af-edge: #d6e7e5; --af-blue: #145ca6;
+  --af-code: #f0f3f7; --af-mark: #ffeb9e;
   background-color: var(--af-bg); color: var(--af-fg);
   font: 18px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   margin: 0; padding: 0; text-align: left;
@@ -32,7 +33,8 @@ export const css = `.card {
 .card.nightMode, .nightMode .card, .card.night_mode, .night_mode .card {
   --af-bg: #15191f; --af-fg: #edf3f6; --af-sub: #c2cdd7;
   --af-line: #303941; --af-accent: #8cddd0; --af-tint: #203b3b;
-  --af-plate: #1d262e; --af-edge: #30464a;
+  --af-plate: #1d262e; --af-edge: #30464a; --af-blue: #8ac3ff;
+  --af-code: #232b36; --af-mark: #634e15;
   background-color: var(--af-bg); color: var(--af-fg);
 }
 .af { box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 20px 30px 40px;
@@ -57,10 +59,11 @@ export const css = `.card {
   border:1px solid var(--af-edge); border-radius:16px; background:var(--af-plate); overflow-x:auto; }
 .af section { margin:1.35em 0 0; }
 .af section + section { border-top:1px solid var(--af-line); padding-top:1.14em; }
-.af h3 { margin:0 0 .42em; color:var(--af-accent); font-weight:600; font-size:.87em; letter-spacing:.08em; }
+.af h3 { margin:0 0 .35em; color:var(--af-blue); font-weight:650; font-size:1.06em; letter-spacing:.035em; }
 .af-text { color:var(--af-sub); }
 .af p, .af ul, .af ol, .af pre, .af blockquote { margin:.65em 0; }
-.af ul, .af ol { padding-left:1.45em; }
+.af ul, .af ol { padding-left:1.8em; text-align:left; }
+.af li::marker { color:var(--af-blue); font-variant-numeric:tabular-nums; }
 .af blockquote { border-left:3px solid var(--af-edge); padding-left:1em; }
 .af :is(.af-text,.af-equation,li,blockquote)>:first-child { margin-top:0; }
 .af :is(.af-text,.af-equation,li,blockquote)>:last-child { margin-bottom:0; }
@@ -69,6 +72,28 @@ export const css = `.card {
   -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
 .af summary:active { color:var(--af-accent); }
 .af pre, .af-display, .af mjx-container[display="true"], .af table { display:block; max-width:100%; overflow-x:auto; }
+.af code, .af kbd { font-family:"SFMono-Regular",Consolas,monospace; font-size:.87em;
+  background:var(--af-code); color:var(--af-fg); border-radius:5px; padding:.12em .32em; white-space:pre-wrap; }
+.af pre { background:var(--af-code); border:1px solid var(--af-line); border-radius:10px;
+  padding:.7em .9em; text-align:left; box-sizing:border-box; tab-size:4; line-height:1.55; }
+.af pre code { background:none; padding:0; white-space:pre; overflow-wrap:normal; }
+.af mark { background:var(--af-mark); color:var(--af-fg); border-radius:3px; padding:0 .08em; }
+.af s { text-decoration-thickness:.09em; }
+.af .af-callout { text-align:left; border-radius:10px; padding:.55em .85em; margin:.6em 0; }
+.af .af-callout-title { color:var(--af-fg); font-size:.97em; font-weight:650; padding:.08em 0; }
+.af .af-callout-body:not(:empty) { margin-top:.28em; }
+.af details.af-callout { padding-block:0; }
+.af details.af-callout > summary { box-sizing:border-box; padding:.58em 0; min-height:44px; }
+.af details.af-callout > .af-callout-body:not(:empty) { margin-top:0; padding-bottom:.6em; }
+.af details.af-callout > summary:focus-visible { outline:2px solid var(--af-blue); outline-offset:2px; }
+.af .af-callout-body > :first-child { margin-top:0; }
+.af .af-callout-body > :last-child { margin-bottom:0; }
+.af .af-task { font-family:system-ui,sans-serif; color:var(--af-blue); }
+.af .af-blank + * { margin-top:0; }
+.af :has(+ .af-blank) { margin-bottom:0; }
+.af table { border-collapse:collapse; text-align:left; }
+.af th { background:var(--af-code); }
+.af .af-equation > p, .af .af-equation > .af-display { text-align:center; }
 .af-display { margin:.45em 0; padding: .12em 0; }
 .af mjx-container[display="true"] { margin:0 !important; padding: .12em 0; }
 .af mjx-container:not([display="true"]) { display:inline-block; max-width:100%;

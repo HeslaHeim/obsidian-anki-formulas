@@ -1,14 +1,18 @@
 {
   "version": "1.13.4",
   "anki": "26.11",
-  "pluginSha256": "7dfaf8eea0005caa83e227daa657e363b0ce7c0fe6dcd97ba18c35fa1b7d2e47",
+  "pluginSha256": "0bcb22fbd07da885f973055c8746d31b51122d624ea996bd90f1b058190dd0fb",
   "fromZip": true,
   "results": [
     "Obsidian 1.13.4 loaded the bundled plugin and registered five commands",
+    "Simple settings and advanced defaults, searchable local decks and live destination preview required no Anki writes",
     "Settings UI selected a folder, checked the isolated profile and persisted no API key",
     "Command palette preview and cancellation left Markdown and Anki untouched",
     "Folder command created three ID-linked notes, one card each, with the correct deck, tag and local image",
+    "Default settings required first-run confirmation and then synchronized directly",
     "Current-document resync was idempotent",
+    "Original v1.0 model stayed unchanged after cancellation and upgraded on confirmation without replacing cards",
+    "A personalized stylesheet blocked changes to both original CSS and answer template",
     "Anki reviewer rendered real MathJax and confirmed matching front/back titles",
     "Moving the file and renaming the title kept IDs, manual tags, manual deck and review state",
     "Changing bytes under an existing image name created a new media reference and preserved the old bytes",
@@ -17,8 +21,11 @@
     "A copied ID blocked both files and current-only sync, without creating duplicate notes",
     "Deleting a test note in Anki was respected across two runs",
     "Real insert command and partial retry after a missing diagram created only the failed note",
-    "One-click mode updated exactly one formula through the registered current-file command"
+    "One-click mode updated exactly one formula through the registered current-file command",
+    "The right-click deck override and actual ribbon button created one card in the exact deck with the file topic",
+    "The desktop Anki reviewer displayed blue headings, back search, three callout modes, highlight, strike and code",
+    "Renaming the document carried its override, and restoring automatic naming did not move existing cards"
   ],
-  "zipSha256": "f1489eb3c13256c2ffcc589edf7af11ee0d796d6893edb35e3cdc21674338c6f",
+  "zipSha256": "b0821ef2aac92d95fa135cdc2d88787eb22b4bafd8d0e4816974f0e7d35e2f06",
   "ankiConnectSha256": "ec3a17fe23d802b6fc37e04ab263fb79a5c0b82990fcd340e9ea1a27ec7bb975"
 }

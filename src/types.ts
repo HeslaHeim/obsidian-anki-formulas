@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { FileDecks } from "./decks";
 
 export const MODEL = "数理公式 · Obsidian v1";
 export const CONTENT = ["展示名", "公式", "推导", "笔记"] as const;
@@ -12,6 +13,7 @@ export type Hashes = Partial<Values>;
 export interface Settings {
   folder: string;
   rootDeck: string;
+  fileDecks: FileDecks;
   heading: number;
   search: string;
   port: number;
@@ -21,10 +23,11 @@ export interface Settings {
 export const defaults: Settings = {
   folder: "",
   rootDeck: "数理",
+  fileDecks: {},
   heading: 3,
   search: "https://www.google.com/search?q={query}",
   port: 8765,
-  previewFirst: true,
+  previewFirst: false,
 };
 
 export interface Binding {
@@ -49,7 +52,7 @@ export interface State {
 }
 
 export function initialState(): State {
-  return { version: 1, settings: { ...defaults }, entries: {} };
+  return { version: 1, settings: { ...defaults, fileDecks: {} }, entries: {} };
 }
 
 export function sha(data: string | Uint8Array): string {
@@ -93,5 +96,16 @@ export function loadState(raw: unknown): State {
     )
       throw error;
   }
-  return { ...data, settings: { ...defaults, ...data.settings } };
+  const decks = data.settings.fileDecks;
+  if (
+    decks !== undefined &&
+    (!decks ||
+      typeof decks !== "object" ||
+      Array.isArray(decks) ||
+      Object.entries(decks).some(
+        ([path, value]) => !/\.md$/i.test(path) || typeof value !== "string" || !value.trim(),
+      ))
+  )
+    throw error;
+  return { ...data, settings: { ...defaults, ...data.settings, fileDecks: { ...decks } } };
 }

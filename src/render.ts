@@ -1,6 +1,10 @@
 import MarkdownIt, { type Token } from "markdown-it";
 import type { Block } from "./parser";
+import { subjectFor } from "./decks";
+import { installCallouts } from "./callouts";
+import { installFormatting } from "./formatting";
 import { sha, type Content, type Settings, type Values } from "./types";
+export { subjectFor };
 
 export interface Asset {
   name: string;
@@ -14,6 +18,8 @@ export interface Rendered {
 }
 
 const md = new MarkdownIt({ html: false, breaks: true, linkify: false, typographer: false });
+installFormatting(md);
+installCallouts(md);
 const escapeHtml = md.utils.escapeHtml;
 
 function escaped(src: string, at: number): boolean {
@@ -85,11 +91,11 @@ md.inline.ruler.before("escape", "af_math_inline", (state, silent) => {
     if (!silent && close !== "$") throw new Error(`数学表达式缺少结束符 ${close}。`);
     return false;
   }
-  if (!silent)
-    state.push("af_math", "span", 0).content = mathHTML(
-      src.slice(from, to),
-      close === "$$" || close === "\\]",
-    );
+  if (!silent) {
+    const math = state.push("af_math", "span", 0);
+    math.info = src.slice(pos, to + close.length);
+    math.content = mathHTML(src.slice(from, to), close === "$$" || close === "\\]");
+  }
   state.pos = to + close.length;
   return true;
 });
@@ -158,7 +164,7 @@ export async function renderMarkdown(
 ): Promise<string> {
   if (!markdown.trim()) return "";
   const env = {};
-  const tokens = md.parse(markdown.trim(), env);
+  const tokens = md.parse(markdown, env);
   await attach(tokens, path, read, assets);
   return md.renderer.render(tokens, md.options, env).trim();
 }
@@ -186,37 +192,30 @@ export function searchLink(engine: string, name: string): string {
   return escapeHtml(engine.replace("{query}", encoded));
 }
 
-export function subjectFor(path: string, root: string) {
-  const subject = path.split("/").pop()!.replace(/\.md$/i, "").trim();
-  const prefix = root
-    .trim()
-    .split("::")
-    .map((s) => s.trim());
-  if ([...prefix, subject].some((s) => !s || /[:\x00-\x1f"<>]/.test(s)))
-    throw new Error("文件名或父牌组名无效，请检查冒号及空层级。");
-  return { subject, deck: [...prefix, subject].join("::") };
-}
-
 export async function renderBlock(
   block: Block,
   path: string,
   settings: Settings,
   read: ReadMedia,
 ): Promise<Rendered> {
-  const { subject, deck } = subjectFor(path, settings.rootDeck);
+  const { subject, deck } = subjectFor(path, settings.rootDeck, settings.fileDecks);
   const media: Rendered["media"] = {};
   const name = block.text.展示名;
   // Do not treat the title as arbitrary link markup (especially an image).
   const title = md.parseInline(name, {});
   if (title[0]?.children?.some((t) => t.type === "image" || t.type === "link_open"))
     throw new Error("标题请使用名称或行内数学式，不要放入链接或图片。");
+  const words = title[0]?.children
+    ?.map((t) => (t.type === "af_math" ? t.info : t.type === "af_matched" ? "" : t.content))
+    .join("")
+    .trim();
   const values: Values = {
     展示名: md.renderer.render(title, md.options, {}).trim(),
     公式: "",
     推导: "",
     笔记: "",
     学科: escapeHtml(subject),
-    搜索链接: searchLink(settings.search, name),
+    搜索链接: searchLink(settings.search, words || name),
   };
   for (const field of ["公式", "推导", "笔记"] as const) {
     const assets: Asset[] = [];
@@ -224,6 +223,7 @@ export async function renderBlock(
     if (field === "公式" && !html) throw new Error("公式内容为空。");
     if (
       field === "推导" &&
+      !html.includes('class="af-callout"') &&
       [...block.text[field].replace(/!\[\[.*?\]\]|!\[.*?\]\(.*?\)|\s/g, "")].length > 50
     ) {
       html = `<details><summary>查看步骤</summary>${html}</details>`;

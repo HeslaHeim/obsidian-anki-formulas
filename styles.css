@@ -42,6 +42,15 @@
   font-size: var(--font-ui-small);
   line-height: 1.6;
 }
+.af-review .af-style-info {
+  padding: 10px 12px;
+  background: var(--background-secondary);
+  border-inline-start: 3px solid var(--interactive-accent);
+  border-radius: 6px;
+  font-size: var(--font-ui-small);
+  line-height: 1.6;
+  margin: 0 0 12px;
+}
 .af-review .af-rows {
   overflow-y: auto;
   min-height: 0;
@@ -130,7 +139,55 @@
   padding-top: 16px;
   gap: 10px;
 }
-.af-settings .setting-item-control input[type="text"] {
-  max-width: 44vw;
-  width: 240px;
+.af-settings .setting-item-control,
+.af-file-deck .setting-item-control {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.af-settings input[type="text"],
+.af-settings input[type="password"],
+.af-file-deck input[type="text"] {
+  max-width: 100%;
+  width: min(36vw, 208px);
+}
+.af-settings .af-advanced {
+  border-block: 1px solid var(--background-modifier-border);
+}
+.af-settings .af-advanced > summary {
+  cursor: pointer;
+  font-weight: var(--font-medium);
+  padding: 16px 0;
+  color: var(--text-muted);
+}
+.af-settings .af-advanced[open] > summary,
+.af-settings .af-advanced > summary:hover {
+  color: var(--text-normal);
+}
+.af-settings .af-advanced + .setting-item {
+  border-top: 0;
+}
+.af-settings .setting-item-description,
+.af-file-deck .setting-item-description {
+  overflow-wrap: anywhere;
+}
+.af-file-deck .setting-item:first-of-type {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.af-file-deck input[type="text"] {
+  flex: 1 1 160px;
+}
+.af-file-deck p {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+@media (max-width: 720px) {
+  .af-settings > .setting-item:not(.setting-item-heading) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .af-settings input[type="text"] {
+    flex: 1 1 120px;
+  }
 }

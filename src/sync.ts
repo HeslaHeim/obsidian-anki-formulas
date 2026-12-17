@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Anki, Rejected, type Remote } from "./anki";
+import { Anki, Rejected, type Remote, type Appearance } from "./anki";
 import { addIds, parseDocument, type Block } from "./parser";
 import { renderBlock, type ReadMedia, type Rendered } from "./render";
 import { compare, emptyMerge, hashes, type Merge } from "./merge";
@@ -44,6 +44,7 @@ export interface Plan {
   scope: string[];
   guards: string[];
   binding?: Binding;
+  appearance?: Appearance;
   settings: string;
   completed: boolean;
 }
@@ -165,6 +166,7 @@ export class Synchronizer {
     if (!candidates.some((r) => r.local)) return plan;
     progress?.("正在核对本机 Anki 配置…");
     plan.binding = await this.anki.inspect(this.state.binding);
+    plan.appearance = this.anki.appearance;
     const originals = await this.readBatch(candidates.filter((r) => r.local && r.block?.id));
     let number = 0;
     for (const row of candidates) {
@@ -196,11 +198,18 @@ export class Synchronizer {
     if (plan.settings !== JSON.stringify(this.state.settings)) throw new Error("设置已变化，请重新预览。");
     await this.anki.inspect(this.state.binding ?? plan.binding);
     await this.anki.identify(plan.binding);
+    if (this.anki.appearance !== plan.appearance)
+      throw new Error("预览后 Anki 笔记类型或样式已变化。请重新预览。");
     for (const [path, text] of plan.files) {
       if ((await this.io.read(path)) !== text)
         throw new Error(`预览后 ${path} 已变化。为避免错位，请重新预览。`);
     }
 
+    if (
+      plan.appearance === "upgrade" &&
+      plan.rows.some((r) => r.local && !["error", "protected"].includes(r.status))
+    )
+      await this.anki.upgradeAppearance();
     const firstBinding = !this.state.binding;
     this.state.binding = plan.binding;
     const byFile = new Map<string, Row[]>();

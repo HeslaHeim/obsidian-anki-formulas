@@ -1,8 +1,9 @@
-import { Notice, Plugin, type Editor } from "obsidian";
+import { Notice, Plugin, TFile, type Editor } from "obsidian";
 import { Anki, loopback } from "./anki";
 import { progressNotice, Review } from "./dialog";
 import { template } from "./parser";
-import { FormulaSettings } from "./settings";
+import { FileDeckModal, FormulaSettings } from "./settings";
+import { remapDecks } from "./decks";
 import { Synchronizer, totals } from "./sync";
 import { errorText, loadState, type Settings, type State } from "./types";
 import { scopeFor, workspace } from "./vault";
@@ -13,6 +14,7 @@ export default class FormulaPlugin extends Plugin {
   private busy = false;
   private active = false;
   private dialog?: Review;
+  private saving = Promise.resolve();
 
   async onload() {
     try {
@@ -23,6 +25,25 @@ export default class FormulaPlugin extends Plugin {
     }
     this.active = true;
     this.addSettingTab(new FormulaSettings(this.app, this));
+    this.registerEvent(
+      this.app.workspace.on("file-menu", (menu, file) => {
+        if (!(file instanceof TFile) || file.extension !== "md") return;
+        menu.addItem((item) =>
+          item
+            .setTitle("指定 Anki 牌组")
+            .setIcon("layers")
+            .onClick(() => {
+              new FileDeckModal(this, file).open();
+            }),
+        );
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on("rename", (file, oldPath) =>
+        this.remap(oldPath, file instanceof TFile && file.extension !== "md" ? undefined : file.path),
+      ),
+    );
+    this.registerEvent(this.app.vault.on("delete", (file) => this.remap(file.path)));
     this.addCommand({
       id: "insert-formula",
       name: "插入公式块",
@@ -67,14 +88,43 @@ export default class FormulaPlugin extends Plugin {
     else editor.setSelection({ line, ch: level + 1 }, { line, ch: level + 1 + title.length });
   }
 
-  async configure(settings: Settings, key: string) {
+  // Serialize vault-event writes with sync snapshots, including ID reservations.
+  private persist(data: State) {
+    const snapshot = structuredClone(data);
+    const saved = this.saving.then(() => this.saveData(snapshot));
+    this.saving = saved.catch(() => {});
+    return saved;
+  }
+
+  private remap(from: string, to?: string) {
+    const current = this.state.settings;
+    const decks = remapDecks(current.fileDecks, from, to);
+    if (decks === current.fileDecks) return;
+    current.fileDecks = decks;
+    void this.persist(this.state).catch(
+      (e) => new Notice("无法保存文档牌组变更，请重新指定。" + errorText(e), 10000),
+    );
+  }
+
+  async configureDeck(path: string, exact?: string) {
+    const fileDecks = { ...this.state.settings.fileDecks };
+    if (exact) fileDecks[path] = exact;
+    else delete fileDecks[path];
+    await this.configure({ ...this.state.settings, fileDecks }, this.key, true);
+  }
+
+  async configure(settings: Settings, key: string, changeDecks = false) {
     if (this.busy) throw new Error("正在同步或预览，请先关闭预览再保存。");
     this.busy = true;
+    const previous = this.state.settings;
+    if (!changeDecks) settings.fileDecks = previous.fileDecks;
+    this.state.settings = settings;
     try {
-      const state = { ...this.state, settings };
-      await this.saveData(state);
-      this.state = state;
+      await this.persist(this.state);
       this.key = key;
+    } catch (e) {
+      this.state.settings = previous;
+      throw e;
     } finally {
       this.busy = false;
     }
@@ -96,7 +146,7 @@ export default class FormulaPlugin extends Plugin {
       const { port, previewFirst } = this.state.settings;
       const io = workspace(this.app, (data) => {
         this.ensureActive();
-        return this.saveData(data);
+        return this.persist(data);
       });
       const call = loopback(port, this.key);
       const client = new Anki((action, params) => {
@@ -108,15 +158,16 @@ export default class FormulaPlugin extends Plugin {
       this.ensureActive();
       progress.hide();
       const stats = totals(plan);
-      if (
+      const review =
         preview ||
         previewFirst ||
         !this.state.binding ||
         !plan.binding ||
+        plan.appearance === "upgrade" ||
         stats.error ||
         stats.protected ||
-        stats.conflict
-      ) {
+        stats.conflict;
+      if (review) {
         this.dialog = new Review(this.app, plan, folder, !this.state.binding);
         if (!(await this.dialog.show())) return;
       }
@@ -129,7 +180,7 @@ export default class FormulaPlugin extends Plugin {
       progress.hide();
       this.ensureActive();
       const result = totals(plan);
-      if (preview || previewFirst || result.error || result.conflict || result.protected || result.keep) {
+      if (review || result.error || result.conflict || result.protected || result.keep) {
         this.dialog = new Review(this.app, plan, folder, false);
         await this.dialog.show();
       } else {

@@ -1,0 +1,22 @@
+{
+  "accent": false,
+  "blue": true,
+  "bodySize": 18,
+  "callouts": 3,
+  "code": true,
+  "equations": 4,
+  "error": false,
+  "folds": [
+    true,
+    false
+  ],
+  "images": [],
+  "mark": true,
+  "search": "https://www.google.com/search?q=%E5%8F%8C%E7%BC%9D%E5%B9%B2%E6%B6%89%E7%9A%84%E6%9D%A1%E7%BA%B9%E9%97%B4%E8%B7%9D",
+  "sectionSize": 19.08,
+  "sections": 2,
+  "strike": true,
+  "title": "双缝干涉的条纹间距",
+  "titleSize": 21.24,
+  "topic": "波动光学"
+}
