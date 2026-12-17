@@ -15,6 +15,7 @@ const result = candidates.sort((a, b) => b.mtime - a.mtime)[0];
 assert(result, "Run npm run test:desktop first");
 const cards = JSON.parse(await readFile(result.path, "utf8"));
 const rich = JSON.parse(await readFile(join(dirname(result.path), "rich-card.json"), "utf8"));
+const previous = JSON.parse(await readFile(join(dirname(result.path), "previous-card.json"), "utf8"));
 const main = cards.find((c) => c.fields.展示名.value === "折射定律");
 const long = cards.find((c) => c.fields.展示名.value === "全反射的临界角");
 const bare = cards.find((c) => c.fields.展示名.value.includes("真空"));
@@ -63,6 +64,66 @@ await context.route("**/*", async (route) => {
   return route.fulfill({ status: 404, body: "" });
 });
 const measurements = [];
+const listChecks = [];
+async function checkLists(viewport, old = false) {
+  const info = await page.locator(".af-note .af-text").evaluate((body) => {
+    const box = (el) => el.getBoundingClientRect();
+    const lists = Array.from(body.querySelectorAll("ol,ul"), (list) => {
+      const nested = list.parentElement !== body;
+      const next = list.nextElementSibling;
+      const after = next?.matches(".af-blank") ? next.nextElementSibling : next;
+      const item = list.firstElementChild;
+      return {
+        kind: list.localName,
+        nested,
+        marker: getComputedStyle(item).listStyleType,
+        indent: box(item).left - box(list.parentElement).left,
+        before: nested ? undefined : box(list).top - box(list.previousElementSibling).bottom,
+        after: nested ? undefined : box(after).top - box(list).bottom,
+      };
+    });
+    const last = body.querySelector("ul ol > li:last-child");
+    const range = document.createRange();
+    range.selectNodeContents(last);
+    const lines = Array.from(range.getClientRects(), (rect) => rect.left - box(last).left);
+    const callouts = body.querySelectorAll(".af-callout");
+    return {
+      font: parseFloat(getComputedStyle(body).fontSize),
+      lists,
+      lines,
+      otherGap: box(callouts[1]).top - box(callouts[0]).bottom,
+    };
+  });
+  const near = (px, em) =>
+    assert(Math.abs(px - em * info.font) < 0.1, `${viewport}: ${px}px expected ${em}em`);
+  assert.deepEqual(
+    info.lists.map((x) => x.marker),
+    ["decimal", "circle", "disc", "decimal", "square"],
+  );
+  for (const list of info.lists) {
+    near(list.indent, old ? 1.8 : list.nested ? 1.2 : 1.4);
+    if (!list.nested) {
+      near(list.before, old ? 1.75 : 0.65);
+      near(list.after, old ? 1.75 : 0.65);
+    }
+  }
+  near(info.otherGap, 1.75);
+  assert(info.lines.every((x) => Math.abs(x) < 0.1));
+  if (viewport === "small") assert(info.lines.length >= 2, "Expected wrapping on the narrow screen");
+  listChecks.push({ viewport, ...info });
+  if (viewport !== "phone" && !old) return;
+  const clip = await page.locator(".af-note").evaluate((el) => {
+    el.scrollIntoView({ block: "start", behavior: "instant" });
+    const top = Math.floor(el.querySelector("h3").getBoundingClientRect().top) - 10;
+    const bottom = Math.ceil(el.querySelector(".af-callout").getBoundingClientRect().top);
+    return { x: 0, y: top, width: innerWidth, height: bottom - top };
+  });
+  await page.screenshot({
+    path: join(out, old ? "lists-before.png" : "lists-after.png"),
+    clip,
+    scale: "css",
+  });
+}
 async function render(side, width, height, dark, key, topic = "光学") {
   await page.setViewportSize({ width, height });
   content = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -167,19 +228,13 @@ try {
         .locator("summary")
         .evaluateAll((labels) => labels.every((el) => el.getBoundingClientRect().height >= 44)),
     );
-    const gap = await page.locator(".af-note .af-text > ol").evaluate((el) => {
-      const prev = el.previousElementSibling;
-      return (
-        (el.getBoundingClientRect().top - prev.getBoundingClientRect().bottom) /
-        parseFloat(getComputedStyle(prev).lineHeight)
-      );
-    });
-    assert(Math.abs(gap - 1) < 0.02, `One blank line expected, measured ${gap}`);
+    await checkLists(code);
     assert.deepEqual(await panels.evaluateAll((nodes) => nodes.map((n) => n.open)), [true, false]);
     assert.equal(await page.locator("div.af-callout").count(), 1);
     assert.equal(await page.locator(".af-text mark").innerText(), "小角度");
     assert.equal(await page.locator(".af-text s").innerText(), "单缝宽度");
-    assert.equal(await page.locator(".af-text ol li").count(), 2);
+    assert.equal(await page.locator(".af-note .af-text > ol > li").count(), 2);
+    assert.equal(await page.locator(".af-note .af-text > ul > li").count(), 2);
     assert.equal(
       await page
         .locator('.af-text span[style*="color:#df7951"]')
@@ -215,6 +270,44 @@ try {
       empty.sections,
     );
   }
+  await render(previous.answer, 390, 844, true, "previous-rich", "波动光学");
+  await checkLists("phone-1.1.0", true);
+  // Isolate list boundaries from the rest of the card. Keep the original
+  // desktop template and exercise HTML produced for tight and loose lists.
+  const cases = [
+    "<p>从第 9 步开始</p>",
+    '<ol start="9" style="margin-top:1.75em;"><li>读数</li><li>记录</li></ol>',
+    '<p style="margin-top:3.5em;">这里保留两行。</p>',
+    '<ul><li>第一项</li><li style="padding-top:1.75em;">第二项</li></ul>',
+    '<div class="af-blank" aria-hidden="true" style="height:3.5em"></div><pre><code>dx = 2.4</code></pre>',
+    '<ol style="margin-top:1.75em;">' + "<li>计算</li>".repeat(10) + "</ol>",
+  ].join("\n");
+  await render(
+    rich.answer.replace(rich.fields.笔记.value, cases),
+    320,
+    568,
+    true,
+    "stress-lists",
+    "波动光学",
+  );
+  const boundaries = await page.locator(".af-note .af-text").evaluate((el) => {
+    const box = (node) => node.getBoundingClientRect();
+    const gap = (a, b) => box(b).top - box(a).bottom;
+    const [intro, start, para, list, , code, long] = el.children;
+    return {
+      font: parseFloat(getComputedStyle(el).fontSize),
+      indents: [start, long].map((ol) => box(ol.firstElementChild).left - box(el).left),
+      single: gap(intro, start),
+      tight: gap(para, list),
+      looseItem: parseFloat(getComputedStyle(list.lastElementChild).paddingTop),
+      double: [gap(start, para), gap(list, code)],
+    };
+  });
+  for (const px of boundaries.indents) assert(Math.abs(px - boundaries.font * 1.8) < 0.1);
+  for (const px of boundaries.double) assert(Math.abs(px - boundaries.font * 3.5) < 0.1);
+  for (const px of [boundaries.tight, boundaries.looseItem])
+    assert(Math.abs(px - boundaries.font * 0.35) < 0.1);
+  assert(Math.abs(boundaries.single - boundaries.font * 0.65) < 0.1);
   const wide = Array.from({ length: 55 }, (_, i) => "x_{" + i + "}").join("+");
   await render(
     rich.answer.replace("wavelength = 600e-9", "wavelength = " + "2 + ".repeat(100) + "1"),
@@ -302,6 +395,8 @@ try {
         engine: browser.version(),
         source: basename(result.path),
         measurements,
+        listChecks,
+        boundaries,
         blockedNavigation: calls.length,
       },
       null,

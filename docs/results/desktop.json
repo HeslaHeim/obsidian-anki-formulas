@@ -1,7 +1,7 @@
 {
   "version": "1.13.4",
   "anki": "26.11",
-  "pluginSha256": "0bcb22fbd07da885f973055c8746d31b51122d624ea996bd90f1b058190dd0fb",
+  "pluginSha256": "5e8cccc277ded560548e6535f7fc866312e215b9584a95e02aec953e66db4858",
   "fromZip": true,
   "results": [
     "Obsidian 1.13.4 loaded the bundled plugin and registered five commands",
@@ -22,10 +22,12 @@
     "Deleting a test note in Anki was respected across two runs",
     "Real insert command and partial retry after a missing diagram created only the failed note",
     "One-click mode updated exactly one formula through the registered current-file command",
+    "Upgrading 1.1.0 adjusted only list styling after confirmation, preserving Markdown, fields and card ID",
     "The right-click deck override and actual ribbon button created one card in the exact deck with the file topic",
+    "Desktop reviewer measured spacing, indents and mixed markers through three list levels",
     "The desktop Anki reviewer displayed blue headings, back search, three callout modes, highlight, strike and code",
     "Renaming the document carried its override, and restoring automatic naming did not move existing cards"
   ],
-  "zipSha256": "b0821ef2aac92d95fa135cdc2d88787eb22b4bafd8d0e4816974f0e7d35e2f06",
+  "zipSha256": "cf948e6caba2020c7d35b85e4841e14940fc8ee770db059a59b84d5412571f24",
   "ankiConnectSha256": "ec3a17fe23d802b6fc37e04ab263fb79a5c0b82990fcd340e9ea1a27ec7bb975"
 }

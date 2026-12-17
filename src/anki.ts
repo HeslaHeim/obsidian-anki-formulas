@@ -116,9 +116,12 @@ export interface Remote {
 }
 
 export type Appearance = "new" | "current" | "upgrade" | "custom";
-// Hashes of the exact v1.0.0 / v1.0.1 defaults. Never overwrite unrecognized HTML or CSS.
+// Only exact released defaults are eligible. Never overwrite unrecognized HTML or CSS.
 const oldBack = "7c1fd7955afc694f0407fd78c092282ca76f9f5d75094018379c355b02183fd6";
-const oldCss = "5df93a803e57cff9350a44f99b3656a4eb519cba4a544e01ded4e5ba3c962fff";
+const oldStyles = new Set([
+  "5df93a803e57cff9350a44f99b3656a4eb519cba4a544e01ded4e5ba3c962fff", // 1.0.x
+  "eade0d95c8443d079439091be9726580dbef78e99310b5f4b2fb55c2e5c79baa", // 1.1.0
+]);
 
 export class Anki {
   appearance: Appearance = "new";
@@ -208,7 +211,7 @@ export class Anki {
     const style = await this.call<{ css: string }>("modelStyling", params);
     if (typeof style?.css !== "string") return;
     const needsBack = sha(template.Back) === oldBack;
-    const needsCss = sha(style.css) === oldCss;
+    const needsCss = oldStyles.has(sha(style.css));
     if ((!needsBack && template.Back !== back) || (!needsCss && style.css !== css)) return;
     this.appearance = needsBack || needsCss ? "upgrade" : "current";
     return { needsBack, needsCss };

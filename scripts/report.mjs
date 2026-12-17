@@ -55,7 +55,7 @@ for (const name of [
 ])
   await copyFile(join(layout, name + ".png"), join(dest, name + ".png"));
 
-// Present two complete, unmodified 390px viewport captures next to each other.
+// Pair unmodified browser captures from the same 390px viewport.
 const chrome =
   process.env.AF_BROWSER || join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe");
 const browser = await chromium.launch({
@@ -65,21 +65,24 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({ viewport: { width: 850, height: 906 }, deviceScaleFactor: 1 });
-  const sources = await Promise.all(
-    ["phone-front", "phone-back"].map(
-      async (name) =>
-        "data:image/png;base64," + (await readFile(join(layout, name + ".png"))).toString("base64"),
-    ),
-  );
-  await page.setContent(`<!doctype html><meta charset="utf-8">
+  async function pair(file, names, labels) {
+    const captures = await Promise.all(names.map((name) => readFile(join(layout, name + ".png"))));
+    for (const bytes of captures) assert.equal(bytes.readUInt32BE(16), 390);
+    const height = Math.max(...captures.map((bytes) => bytes.readUInt32BE(20))) + 62;
+    await page.setViewportSize({ width: 850, height });
+    const sources = captures.map((bytes) => "data:image/png;base64," + bytes.toString("base64"));
+    await page.setContent(`<!doctype html><meta charset="utf-8">
     <style>
       body{margin:0;background:#0f1216;display:flex;justify-content:center;gap:20px;font-family:"Microsoft YaHei",sans-serif}
       figure{margin:0}figcaption{color:#a0afb9;font-size:14px;line-height:42px;letter-spacing:2px}
       img{display:block;width:390px;height:auto;box-shadow:0 0 0 1px #27313d;border-radius:14px}
     </style>
-    <figure><figcaption>正面</figcaption><img src="${sources[0]}"></figure>
-    <figure><figcaption>背面</figcaption><img src="${sources[1]}"></figure>`);
-  await page.screenshot({ path: join(dest, "phone-pair.png") });
+    <figure><figcaption>${labels[0]}</figcaption><img src="${sources[0]}"></figure>
+    <figure><figcaption>${labels[1]}</figcaption><img src="${sources[1]}"></figure>`);
+    await page.screenshot({ path: join(dest, file + ".png") });
+  }
+  await pair("phone-pair", ["phone-front", "phone-back"], ["正面", "背面"]);
+  await pair("list-spacing", ["lists-before", "lists-after"], ["调整前 · 1.1.0", "调整后 · 1.1.1"]);
 } finally {
   await browser.close();
 }

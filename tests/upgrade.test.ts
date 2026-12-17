@@ -8,6 +8,7 @@ import { defaults, initialState, loadState } from "../src/types";
 import { Lab, path } from "./fakes";
 
 const legacy: typeof modelParams = JSON.parse(await readFile("tests/v1-model.json", "utf8"));
+const previousStyle: string = JSON.parse(await readFile("tests/v1.1.0-style.json", "utf8")).css;
 async function oldCollection() {
   const t = new Lab();
   await t.sync();
@@ -116,6 +117,44 @@ test("an original v1.0 card style upgrades only on confirmation and can rerun wi
   assert.deepEqual(t.first, before);
   assert.equal((await t.sync()).appearance, "current");
   assert.equal(t.writes.length, 2);
+});
+
+test("1.1.0 list layout upgrades only CSS and does not rewrite existing fields, reviews or source", async () => {
+  const t = new Lab();
+  t.edit("附注", "条件\n\n1. 第一步\n2. 第二步\n\n说明\n\n- 甲\n- 乙\n\n结论");
+  await t.sync();
+  t.css = previousStyle;
+  t.first.reviews = 18;
+  t.first.fields.推导 = "<p>Anki 中保存的推导</p>";
+  const before = structuredClone(t.first);
+  const source = await t.read(path);
+  t.writes.length = 0;
+  const plan = await t.engine.preview([path]);
+  assert.equal(plan.appearance, "upgrade");
+  assert.equal(t.css, previousStyle);
+  assert.deepEqual(t.writes, []);
+  await t.engine.apply(plan);
+  assert.deepEqual(t.writes, ["updateModelStyling"]);
+  assert.equal(t.css, css);
+  assert.equal((await t.sync()).appearance, "current");
+  assert.deepEqual(t.writes, ["updateModelStyling"]);
+  assert.deepEqual(t.first, before);
+  assert.equal(await t.read(path), source);
+});
+
+test("personalizing the 1.1.0 list indent keeps the entire stylesheet intact", async () => {
+  const t = new Lab();
+  await t.sync();
+  t.css = previousStyle;
+  t.writes.length = 0;
+  const plan = await t.engine.preview([path]);
+  const customized = previousStyle.replace("padding-left:1.8em", "padding-left:1.2em");
+  assert.notEqual(customized, previousStyle);
+  t.css = customized;
+  await assert.rejects(t.engine.apply(plan), /样式已变化/);
+  assert.equal((await t.sync()).appearance, "custom");
+  assert.equal(t.css, customized);
+  assert.deepEqual(t.writes, []);
 });
 
 test("user changes in either template or styling always stop model migration, including after preview", async () => {

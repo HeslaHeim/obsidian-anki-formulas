@@ -96,6 +96,19 @@ def check_review():
                     accent: !!el.querySelector('h1') && getComputedStyle(el.querySelector('h1'),'::after').width==='32px',
                     callouts: el.querySelectorAll('.af-callout').length, folds: Array.from(el.querySelectorAll('details.af-callout'), e => e.open),
                     code: !!el.querySelector('pre code'), mark: !!el.querySelector('mark'), strike: !!el.querySelector('s'),
+                    lists: Array.from(el.querySelectorAll('.af-note .af-text > :is(ol,ul)'), list => {
+                        const before = list.previousElementSibling;
+                        const next = list.nextElementSibling;
+                        const after = next?.matches('.af-blank') ? next.nextElementSibling : next;
+                        const box = list.getBoundingClientRect();
+                        return {kind: list.localName, indent: list.firstElementChild.getBoundingClientRect().left - box.left,
+                            before: box.top - before?.getBoundingClientRect().bottom,
+                            after: after?.getBoundingClientRect().top - box.bottom};
+                    }),
+                    nested: Array.from(el.querySelectorAll('.af-note li > :is(ol,ul)'), list => ({
+                        kind: list.localName, marker: getComputedStyle(list.firstElementChild).listStyleType,
+                        indent: list.firstElementChild.getBoundingClientRect().left - list.parentElement.getBoundingClientRect().left
+                    })),
                     equations: el.querySelectorAll('mjx-container').length,
                     error: !!el.querySelector('mjx-merror,[data-mjx-error]'),
                     images: Array.from(el.querySelectorAll('img'), im => im.naturalWidth),

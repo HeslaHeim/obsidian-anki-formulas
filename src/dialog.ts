@@ -126,7 +126,7 @@ export class Review extends Modal {
         cls: "af-style-info",
         text: done
           ? "已更新默认卡片外观。"
-          : "确认后将更新此笔记类型下所有卡片的原版外观，补上背面搜索按钮，放大「推导」「笔记」并改为蓝色。",
+          : "确认后将更新此笔记类型下所有卡片的原版外观，收紧有序列表和无序列表的间距与缩进。1.0 版卡面还会补上背面搜索按钮和蓝色分区标题。",
       });
     } else if (plan.appearance === "custom") {
       el.createEl("p", { cls: "af-help", text: "检测到自定义模板或样式。保留现有卡片外观，仅同步内容。" });

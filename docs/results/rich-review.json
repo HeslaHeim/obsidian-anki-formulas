@@ -11,7 +11,38 @@
     false
   ],
   "images": [],
+  "lists": [
+    {
+      "after": 11.6875,
+      "before": 11.6875,
+      "indent": 25.1875,
+      "kind": "ol"
+    },
+    {
+      "after": 11.6875,
+      "before": 11.6875,
+      "indent": 25.1875,
+      "kind": "ul"
+    }
+  ],
   "mark": true,
+  "nested": [
+    {
+      "indent": 21.59375,
+      "kind": "ul",
+      "marker": "circle"
+    },
+    {
+      "indent": 21.59375,
+      "kind": "ol",
+      "marker": "decimal"
+    },
+    {
+      "indent": 21.59375,
+      "kind": "ul",
+      "marker": "square"
+    }
+  ],
   "search": "https://www.google.com/search?q=%E5%8F%8C%E7%BC%9D%E5%B9%B2%E6%B6%89%E7%9A%84%E6%9D%A1%E7%BA%B9%E9%97%B4%E8%B7%9D",
   "sectionSize": 19.08,
   "sections": 2,

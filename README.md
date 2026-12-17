@@ -2,11 +2,11 @@
 
 在 Obsidian 写公式，保存后点左侧的图层按钮，就能在 Anki 复习。每条公式生成一条笔记、一张卡。插件只在你主动操作时连接这台电脑的 AnkiConnect。
 
-[下载安装包](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/download/v1.1.0/anki-formulas-1.1.0.zip) · [源码、示例及校验文件](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/tag/v1.1.0) · [使用指南](docs/使用指南.md) · [卡片预览](docs/images/phone-pair.png)
+[下载安装包](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/download/v1.1.1/anki-formulas-1.1.1.zip) · [源码、示例及校验文件](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/tag/v1.1.1) · [使用指南](docs/使用指南.md) · [卡片预览](docs/images/phone-pair.png)
 
 ## 从这里开始
 
-1. 解压 `anki-formulas-1.1.0.zip`，将整个 `anki-formulas` 文件夹放到目标库的 `.obsidian/plugins/` 里。**从旧版升级时，保留原有的 `data.json`。**
+1. 解压 `anki-formulas-1.1.1.zip`，将整个 `anki-formulas` 文件夹放到目标库的 `.obsidian/plugins/` 里。**从旧版升级时，保留原有的 `data.json`。**
 2. 在 Obsidian 的第三方插件列表中启用 **公式同步 · Anki**。打开桌面 Anki，切换到你打算使用的用户配置，确认已启用 [AnkiConnect](https://ankiweb.net/shared/info/2055492159)。
 3. 在[设置](docs/images/settings.png)里选择**公式文件夹**。默认父牌组为 `数理`，也可从 Anki 选择。点 **保存设置**。使用密钥或自定义端口时再展开「高级设置」。
 4. 在 `光学.md` 里写下方的公式，或按 `Ctrl+P` 选择 **插入公式块**。保存后点左侧图层按钮，首次核对 Anki 用户和目标牌组，再确认同步。
@@ -28,7 +28,7 @@ $$
 > 入射角和折射角都从**法线**量起。
 ```
 
-推导和笔记都可以省去。公式标题支持二至五级，默认插入三级标题，二级标题可以留给章节。加粗、删除线、高亮、文字颜色、列表、代码块、行间空白和可折叠 Callout 的写法见[波动光学示例](examples/波动光学.md)和[卡面效果](docs/images/phone-rich-open.png)。
+推导和笔记都可以省去。公式标题支持二至五级，默认插入三级标题，二级标题可以留给章节。加粗、删除线、高亮、文字颜色、[多级列表](docs/images/list-spacing.png)、代码块、行间空白和可折叠 Callout 的写法见[波动光学示例](examples/波动光学.md)和[卡面效果](docs/images/phone-rich-open.png)。
 
 ## 牌组怎么选
 
@@ -41,7 +41,7 @@ $$
 - 预览不写入。首次确认同步会在新公式标题下插入一行隐藏的 `FormulaID` 注释，并把同步基准存入插件目录下的 `data.json`。请保留并备份它们。移动或改名时连同注释一起移动。
 - 同一字段在两边都改过时，插件保留 Anki 内容并显示冲突，继续处理其他安全字段。反复执行不会清除冲突。没有自动删除、重建已删卡或远程同步命令。
 - 卡片使用内置 MathJax，媒体从 Anki 媒体库加载。正反面右上角的放大镜都只在点按时搜索公式名。
-- 从 1.0 升级时，插件会在预览里提示[更新原版外观](docs/images/appearance.png)。自行改过的卡片模板和样式会保留。
+- 从 1.0 或 1.1.0 升级时，在预览里确认[同步并更新外观](docs/images/appearance.png)，已有卡片也会使用紧凑的列表排版。自行改过的卡片模板和样式会保留。
 
 ## 文档与示例
 

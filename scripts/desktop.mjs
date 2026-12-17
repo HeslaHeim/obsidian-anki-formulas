@@ -517,7 +517,29 @@ try {
   assert.equal(specialNotes.length, 1);
   const rich = specialNotes[0];
   assert.deepEqual(rich.tags, [special]);
+  const previousStyle = JSON.parse(await readFile("tests/v1.1.0-style.json", "utf8")).css;
+  const originalText = await readFile(join(vault, richFile), "utf8");
+  await putCss(previousStyle);
+  const oldRichCard = (await call("cardsInfo", { cards: rich.cards }))[0];
+  assert.match(await review("sync-current"), /有序列表和无序列表/);
+  assert.equal(await modal.locator(".af-row-same").count(), 1);
+  await close();
+  assert.equal(await getCss(), previousStyle);
+  await review("sync-current");
+  assert.equal(await modal.locator(".af-apply").innerText(), "同步并更新外观");
+  await apply();
+  await close();
+  assert.equal(await getCss(), stockStyle);
+  assert.deepEqual((await call("modelTemplates", { modelName: name })).公式, stockCard);
+  assert.equal(await readFile(join(vault, richFile), "utf8"), originalText);
   const richCard = (await call("cardsInfo", { cards: rich.cards }))[0];
+  assert.deepEqual(richCard.fields, oldRichCard.fields);
+  assert.equal(richCard.cardId, oldRichCard.cardId);
+  assert.equal(richCard.answer.replace(stockStyle, previousStyle), oldRichCard.answer);
+  await json(join(artifacts, "previous-card.json"), oldRichCard);
+  pass(
+    "Upgrading 1.1.0 adjusted only list styling after confirmation, preserving Markdown, fields and card ID",
+  );
   assert.equal(richCard.deckName, special);
   assert.equal(richCard.fields.学科.value, "波动光学");
   assert.match(richCard.answer, /<details class="af-callout" data-callout="tip" open/);
@@ -536,6 +558,20 @@ try {
     richBack.blue && richBack.sectionSize < richBack.titleSize && richBack.sectionSize > richBack.bodySize,
   );
   assert(richBack.code && richBack.mark && richBack.strike && richBack.equations >= 2);
+  assert.deepEqual(
+    richBack.lists.map((x) => x.kind),
+    ["ol", "ul"],
+  );
+  for (const list of richBack.lists) {
+    assert(Math.abs(list.indent - 1.4 * richBack.bodySize) < 0.1);
+    for (const gap of [list.before, list.after]) assert(Math.abs(gap - 0.65 * richBack.bodySize) < 0.1);
+  }
+  assert.deepEqual(
+    richBack.nested.map((x) => x.marker),
+    ["circle", "decimal", "square"],
+  );
+  for (const list of richBack.nested) assert(Math.abs(list.indent - 1.2 * richBack.bodySize) < 0.1);
+  pass("Desktop reviewer measured spacing, indents and mixed markers through three list levels");
   assert.equal(new URL(richBack.search).searchParams.get("q"), richBack.title);
   await json(join(artifacts, "rich-review.json"), richBack);
   await call("guiDeckBrowser");

@@ -615,6 +615,46 @@
       "color": "rgb(247, 249, 251)"
     },
     {
+      "key": "previous-rich",
+      "width": 390,
+      "scroll": 390,
+      "text": 17,
+      "heading": 20.06,
+      "accent": null,
+      "isFront": false,
+      "sectionSize": 18.02,
+      "sectionColor": "rgb(138, 195, 255)",
+      "search": "https://www.google.com/search?q=%E5%8F%8C%E7%BC%9D%E5%B9%B2%E6%B6%89%E7%9A%84%E6%9D%A1%E7%BA%B9%E9%97%B4%E8%B7%9D",
+      "math": true,
+      "display": 358,
+      "sections": 2,
+      "topic": "波动光学",
+      "icon": 46,
+      "iconHeight": 46,
+      "error": false,
+      "color": "rgb(21, 25, 31)"
+    },
+    {
+      "key": "stress-lists",
+      "width": 320,
+      "scroll": 320,
+      "text": 17,
+      "heading": 20.06,
+      "accent": null,
+      "isFront": false,
+      "sectionSize": 18.02,
+      "sectionColor": "rgb(138, 195, 255)",
+      "search": "https://www.google.com/search?q=%E5%8F%8C%E7%BC%9D%E5%B9%B2%E6%B6%89%E7%9A%84%E6%9D%A1%E7%BA%B9%E9%97%B4%E8%B7%9D",
+      "math": true,
+      "display": 288,
+      "sections": 2,
+      "topic": "波动光学",
+      "icon": 46,
+      "iconHeight": 46,
+      "error": false,
+      "color": "rgb(21, 25, 31)"
+    },
+    {
       "key": "stress-code",
       "width": 320,
       "scroll": 320,
@@ -952,5 +992,330 @@
       "color": "rgb(247, 249, 251)"
     }
   ],
+  "listChecks": [
+    {
+      "viewport": "small",
+      "font": 17,
+      "lists": [
+        {
+          "kind": "ol",
+          "nested": false,
+          "marker": "decimal",
+          "indent": 23.796875,
+          "before": 11.046875,
+          "after": 11.046875
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "circle",
+          "indent": 20.390625
+        },
+        {
+          "kind": "ul",
+          "nested": false,
+          "marker": "disc",
+          "indent": 23.796875,
+          "before": 11.046875,
+          "after": 11.046875
+        },
+        {
+          "kind": "ol",
+          "nested": true,
+          "marker": "decimal",
+          "indent": 20.390625
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "square",
+          "indent": 20.390625
+        }
+      ],
+      "lines": [
+        0,
+        0
+      ],
+      "otherGap": 29.75
+    },
+    {
+      "viewport": "phone",
+      "font": 17,
+      "lists": [
+        {
+          "kind": "ol",
+          "nested": false,
+          "marker": "decimal",
+          "indent": 23.796875,
+          "before": 11.046875,
+          "after": 11.046875
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "circle",
+          "indent": 20.390625
+        },
+        {
+          "kind": "ul",
+          "nested": false,
+          "marker": "disc",
+          "indent": 23.796875,
+          "before": 11.046875,
+          "after": 11.046875
+        },
+        {
+          "kind": "ol",
+          "nested": true,
+          "marker": "decimal",
+          "indent": 20.390625
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "square",
+          "indent": 20.390625
+        }
+      ],
+      "lines": [
+        0
+      ],
+      "otherGap": 29.75
+    },
+    {
+      "viewport": "tablet",
+      "font": 18,
+      "lists": [
+        {
+          "kind": "ol",
+          "nested": false,
+          "marker": "decimal",
+          "indent": 25.1875,
+          "before": 11.6875,
+          "after": 11.6875
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "circle",
+          "indent": 21.59375
+        },
+        {
+          "kind": "ul",
+          "nested": false,
+          "marker": "disc",
+          "indent": 25.1875,
+          "before": 11.6875,
+          "after": 11.6875
+        },
+        {
+          "kind": "ol",
+          "nested": true,
+          "marker": "decimal",
+          "indent": 21.59375
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "square",
+          "indent": 21.59375
+        }
+      ],
+      "lines": [
+        0
+      ],
+      "otherGap": 31.5
+    },
+    {
+      "viewport": "light",
+      "font": 18,
+      "lists": [
+        {
+          "kind": "ol",
+          "nested": false,
+          "marker": "decimal",
+          "indent": 25.1875,
+          "before": 11.6875,
+          "after": 11.6875
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "circle",
+          "indent": 21.59375
+        },
+        {
+          "kind": "ul",
+          "nested": false,
+          "marker": "disc",
+          "indent": 25.1875,
+          "before": 11.6875,
+          "after": 11.6875
+        },
+        {
+          "kind": "ol",
+          "nested": true,
+          "marker": "decimal",
+          "indent": 21.59375
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "square",
+          "indent": 21.59375
+        }
+      ],
+      "lines": [
+        0
+      ],
+      "otherGap": 31.5
+    },
+    {
+      "viewport": "desktop",
+      "font": 18,
+      "lists": [
+        {
+          "kind": "ol",
+          "nested": false,
+          "marker": "decimal",
+          "indent": 25.1875,
+          "before": 11.6875,
+          "after": 11.6875
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "circle",
+          "indent": 21.59375
+        },
+        {
+          "kind": "ul",
+          "nested": false,
+          "marker": "disc",
+          "indent": 25.1875,
+          "before": 11.6875,
+          "after": 11.6875
+        },
+        {
+          "kind": "ol",
+          "nested": true,
+          "marker": "decimal",
+          "indent": 21.59375
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "square",
+          "indent": 21.59375
+        }
+      ],
+      "lines": [
+        0
+      ],
+      "otherGap": 31.5
+    },
+    {
+      "viewport": "wide",
+      "font": 18,
+      "lists": [
+        {
+          "kind": "ol",
+          "nested": false,
+          "marker": "decimal",
+          "indent": 25.1875,
+          "before": 11.6875,
+          "after": 11.6875
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "circle",
+          "indent": 21.59375
+        },
+        {
+          "kind": "ul",
+          "nested": false,
+          "marker": "disc",
+          "indent": 25.1875,
+          "before": 11.6875,
+          "after": 11.6875
+        },
+        {
+          "kind": "ol",
+          "nested": true,
+          "marker": "decimal",
+          "indent": 21.59375
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "square",
+          "indent": 21.59375
+        }
+      ],
+      "lines": [
+        0
+      ],
+      "otherGap": 31.5
+    },
+    {
+      "viewport": "phone-1.1.0",
+      "font": 17,
+      "lists": [
+        {
+          "kind": "ol",
+          "nested": false,
+          "marker": "decimal",
+          "indent": 30.59375,
+          "before": 29.75,
+          "after": 29.75
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "circle",
+          "indent": 30.59375
+        },
+        {
+          "kind": "ul",
+          "nested": false,
+          "marker": "disc",
+          "indent": 30.59375,
+          "before": 29.75,
+          "after": 29.75
+        },
+        {
+          "kind": "ol",
+          "nested": true,
+          "marker": "decimal",
+          "indent": 30.59375
+        },
+        {
+          "kind": "ul",
+          "nested": true,
+          "marker": "square",
+          "indent": 30.59375
+        }
+      ],
+      "lines": [
+        0
+      ],
+      "otherGap": 29.75
+    }
+  ],
+  "boundaries": {
+    "font": 17,
+    "indents": [
+      30.59375,
+      30.59375
+    ],
+    "single": 11.046875,
+    "tight": 5.9375,
+    "looseItem": 5.95,
+    "double": [
+      59.5,
+      59.5
+    ]
+  },
   "blockedNavigation": 12
 }

@@ -93,6 +93,36 @@ test("ordered start, deliberate jumps, automatic numbering, nested bullets, task
   assert(table.includes("<table>") && table.includes("\\(d\\)") && table.includes("<strong>距离</strong>"));
 });
 
+test("list layout uses the same stored HTML as 1.1.0, including extra blanks and mixed nesting", async () => {
+  const out = await html(
+    "说明\n\n1. 一级\n   - 二级\n     - 三级\n2. 下一步\n\n小结\n\n- 一项\n- 另一项\n\n\n末段",
+  );
+  assert.equal(
+    out,
+    [
+      "<p>说明</p>",
+      '<ol style="margin-top:1.75em;">',
+      "<li>一级",
+      "<ul>",
+      "<li>二级",
+      "<ul>",
+      "<li>三级</li>",
+      "</ul>",
+      "</li>",
+      "</ul>",
+      "</li>",
+      "<li>下一步</li>",
+      "</ol>",
+      '<p style="margin-top:1.75em;">小结</p>',
+      '<ul style="margin-top:1.75em;">',
+      "<li>一项</li>",
+      "<li>另一项</li>",
+      "</ul>",
+      '<p style="margin-top:3.5em;">末段</p>',
+    ].join("\n"),
+  );
+});
+
 test("fenced code and indented code keep literal HTML, formulas, blank lines and field labels", async () => {
   const code = "  abc    z\n\n### 假标题\n$$假数学$$\n**笔记**\n![[不要读.png]]\n<script>1</script>";
   const { blocks } = parseDocument(

@@ -61,8 +61,20 @@ export const css = `.card {
 .af section + section { border-top:1px solid var(--af-line); padding-top:1.14em; }
 .af h3 { margin:0 0 .35em; color:var(--af-blue); font-weight:650; font-size:1.06em; letter-spacing:.035em; }
 .af-text { color:var(--af-sub); }
-.af p, .af ul, .af ol, .af pre, .af blockquote { margin:.65em 0; }
-.af ul, .af ol { padding-left:1.8em; text-align:left; }
+.af p, .af pre, .af blockquote { margin:.65em 0; }
+.af :is(ul,ol) { margin:.35em 0; padding-left:1.4em; text-align:left; }
+.af li > :is(ul,ol) { margin:0; padding-left:1.2em; }
+.af li > ul { list-style-type:circle; }
+.af li li > ul { list-style-type:square; }
+.af ol[start], .af ol:has(>li[value],>li:nth-child(10)) { padding-left:1.8em; }
+.af ol:has(>li:nth-child(100)) { padding-left:2.2em; }
+.af :is(p,blockquote,pre,.af-callout):has(+ :is(ul,ol)) { margin-bottom:.35em; }
+.af :is(ul,ol) + :is(p,blockquote,pre,.af-callout) { margin-top:.35em; }
+/* Only compact a single Markdown separator, including HTML already stored by 1.1.0. */
+.af :is(ul,ol)[style*="margin-top:1.75em;"],
+.af :is(ul,ol) + [style*="margin-top:1.75em;"] { margin-top:.65em !important; }
+.af :is(ul,ol) + .af-blank[style="height:1.75em"] { height:.65em !important; }
+.af li[style*="padding-top:1.75em;"] { padding-top:.35em !important; }
 .af li::marker { color:var(--af-blue); font-variant-numeric:tabular-nums; }
 .af blockquote { border-left:3px solid var(--af-edge); padding-left:1em; }
 .af :is(.af-text,.af-equation,li,blockquote)>:first-child { margin-top:0; }
