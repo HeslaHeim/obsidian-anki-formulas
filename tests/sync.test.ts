@@ -4,6 +4,7 @@ import { Lab, fragment, path } from "./fakes";
 import { totals } from "../src/sync";
 import { hashField, initialState, loadState, type Field } from "../src/types";
 import { parseDocument } from "../src/parser";
+import { remapPaths } from "../src/decks";
 
 test("preview is read-only; repeated sync doesn't modify the file or Anki", async () => {
   const t = new Lab();
@@ -40,6 +41,7 @@ test("renaming a title, moving or renaming a file preserves the card, history, c
   const dest = "archive/几何光学.md";
   t.files.set(dest, t.files.get(path)!);
   t.files.delete(path);
+  remapPaths(t.state, path, dest);
   const plan = await t.sync();
   assert.equal(totals(plan).update, 1);
   assert.equal(n.fields.展示名, "折射 + Snell &amp; θ");

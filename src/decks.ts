@@ -1,3 +1,5 @@
+import type { State } from "./types";
+
 // Deck choices are for creation only. Updating an existing note never moves a card.
 export type FileDecks = Record<string, string>;
 
@@ -25,4 +27,26 @@ export function remapDecks(decks: FileDecks, from: string, to?: string): FileDec
     if (to) next[to + path.slice(from.length)] = decks[path]!;
   }
   return next;
+}
+
+// Keep the duplicate-ID guard pointed at the real source even outside the
+// configured folder. Deletions retain history so they cannot recreate cards.
+export function remapPaths(state: State, from: string, to?: string): boolean {
+  if (!from || from === to) return false;
+  const { settings } = state;
+  const moved = (path: string) => path === from || path.startsWith(from + "/");
+  const decks = remapDecks(settings.fileDecks, from, to);
+  let changed = decks !== settings.fileDecks;
+  settings.fileDecks = decks;
+  if (moved(settings.folder)) {
+    settings.folder = to ? to + settings.folder.slice(from.length) : "";
+    changed = true;
+  }
+  if (to)
+    for (const entry of Object.values(state.entries)) {
+      if (!moved(entry.path)) continue;
+      entry.path = to + entry.path.slice(from.length);
+      changed = true;
+    }
+  return changed;
 }

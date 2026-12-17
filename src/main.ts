@@ -3,7 +3,7 @@ import { Anki, loopback } from "./anki";
 import { progressNotice, Review } from "./dialog";
 import { template } from "./parser";
 import { FileDeckModal, FormulaSettings } from "./settings";
-import { remapDecks } from "./decks";
+import { remapPaths } from "./decks";
 import { Synchronizer, totals } from "./sync";
 import { errorText, loadState, type Settings, type State } from "./types";
 import { scopeFor, workspace } from "./vault";
@@ -15,6 +15,7 @@ export default class FormulaPlugin extends Plugin {
   private active = false;
   private dialog?: Review;
   private saving = Promise.resolve();
+  private moves: [string, string?][] = [];
 
   async onload() {
     try {
@@ -97,13 +98,20 @@ export default class FormulaPlugin extends Plugin {
   }
 
   private remap(from: string, to?: string) {
-    const current = this.state.settings;
-    const decks = remapDecks(current.fileDecks, from, to);
-    if (decks === current.fileDecks) return;
-    current.fileDecks = decks;
-    void this.persist(this.state).catch(
-      (e) => new Notice("无法保存文档牌组变更，请重新指定。" + errorText(e), 10000),
-    );
+    // Never save a path change halfway through a sync checkpoint.
+    this.moves.push([from, to]);
+    if (!this.busy) this.flushMoves();
+  }
+
+  private flushMoves() {
+    let changed = false;
+    for (const [from, to] of this.moves.splice(0)) {
+      if (remapPaths(this.state, from, to)) changed = true;
+    }
+    if (changed)
+      void this.persist(this.state).catch(
+        (e) => new Notice("无法保存文档关联路径，请检查磁盘并核对来源。" + errorText(e), 10000),
+      );
   }
 
   async configureDeck(path: string, exact?: string) {
@@ -127,6 +135,7 @@ export default class FormulaPlugin extends Plugin {
       throw e;
     } finally {
       this.busy = false;
+      this.flushMoves();
     }
   }
 
@@ -184,7 +193,10 @@ export default class FormulaPlugin extends Plugin {
         this.dialog = new Review(this.app, plan, folder, false);
         await this.dialog.show();
       } else {
-        new Notice(`公式同步完成 · 新增 ${result.create} · 更新 ${result.update} · 未变 ${result.same}`);
+        const repairs = result.repaired ? ` · 补齐附件 ${result.repaired}` : "";
+        new Notice(
+          `公式同步完成 · 新增 ${result.create} · 更新 ${result.update} · 未变 ${result.same}${repairs}`,
+        );
       }
     } catch (e) {
       if (this.active) new Notice("公式同步暂停。" + errorText(e), 12000);
@@ -192,6 +204,7 @@ export default class FormulaPlugin extends Plugin {
       progress.hide();
       this.dialog = undefined;
       this.busy = false;
+      this.flushMoves();
     }
   }
 }

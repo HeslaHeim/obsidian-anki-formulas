@@ -1,10 +1,10 @@
 import { Modal, Notice, setIcon, type App } from "obsidian";
-import { totals, type Plan, type Row } from "./sync";
+import { confirmSource, totals, type Plan, type Row } from "./sync";
 import { CONTENT } from "./types";
 
 const labels = { create: "新增", update: "更新", same: "一致", protected: "已保护", error: "错误" };
 
-function details(container: HTMLElement, row: Row) {
+function details(container: HTMLElement, row: Row, onChoice?: () => void) {
   const { update, keep, conflict } = row.merge;
   const hasDiff = update.length || keep.length || conflict.length;
   const card = container.createEl("details", { cls: `af-row af-row-${row.status}` });
@@ -18,6 +18,24 @@ function details(container: HTMLElement, row: Row) {
   else if (keep.length) head.createSpan({ cls: "af-kept", text: "保留手改" });
   const body = card.createDiv({ cls: "af-row-body" });
   if (row.message) body.createEl("p", { text: row.message });
+  if (row.repaired) body.createEl("p", { text: `已补齐 ${row.repaired} 个缺失附件。` });
+  if (row.confirmation && onChoice) {
+    if (row.confirmation.ids?.length) {
+      body.createEl("small", { text: "可能的原 ID。请与备份或 Anki 中的 FormulaID 核对。" });
+      body.createEl("pre", {
+        text: row.confirmation.ids.map((id) => `<!-- anki-formula: ${id} -->`).join("\n"),
+      });
+    }
+    const choice = body.createEl("label", { cls: "af-approve" });
+    const box = choice.createEl("input", { type: "checkbox" });
+    box.checked = row.status !== "protected";
+    box.dataset.sourceId = row.id;
+    choice.createSpan({ text: row.confirmation.label });
+    box.onchange = () => {
+      confirmSource(row, box.checked);
+      onChoice();
+    };
+  }
   if (row.status === "create" && row.local && row.block) {
     body.createEl("p", { text: `牌组 · ${row.local.deck}　标签 · ${row.local.deck.replace(/\s+/g, "_")}` });
     for (const key of CONTENT.slice(1)) {
@@ -28,7 +46,8 @@ function details(container: HTMLElement, row: Row) {
       }
     }
   }
-  if (update.length) body.createEl("p", { text: "安全更新 · " + update.join("、") });
+  if (update.length && row.status !== "protected")
+    body.createEl("p", { text: "安全更新 · " + update.join("、") });
   if (keep.length) body.createEl("p", { text: "保留 Anki · " + keep.join("、") });
   if (conflict.length)
     body.createEl("p", { cls: "af-conflict", text: "两端不一致，跳过 · " + conflict.join("、") });
@@ -58,7 +77,13 @@ function details(container: HTMLElement, row: Row) {
       };
     }
   }
-  if (row.status === "error" || row.status === "protected" || conflict.length) card.open = true;
+  if (
+    row.status === "error" ||
+    row.status === "protected" ||
+    conflict.length ||
+    (row.confirmation && onChoice)
+  )
+    card.open = true;
 }
 
 export class Review extends Modal {
@@ -80,8 +105,15 @@ export class Review extends Modal {
   onOpen() {
     this.modalEl.addClass("af-review");
     const { contentEl: el, plan } = this;
+    el.empty();
     const counts = totals(plan);
     const done = plan.completed;
+    const checksMedia = plan.rows.some(
+      (row) =>
+        row.status !== "protected" &&
+        row.status !== "error" &&
+        CONTENT.some((k) => row.merge.equal.includes(k) && row.local?.media[k]?.length),
+    );
     const decks = new Set(
       plan.rows.filter((row) => row.status === "create" && row.local).map((row) => row.local!.deck),
     );
@@ -100,7 +132,7 @@ export class Review extends Modal {
     for (const [name, value] of [
       ["新增", counts.create],
       ["更新", counts.update],
-      ["未写入", counts.same],
+      ["未改卡片", counts.same],
       ["保留字段", counts.keep],
       ["冲突字段", counts.conflict],
       ["受保护", counts.protected],
@@ -119,6 +151,7 @@ export class Review extends Modal {
       if (this.first) lines.push("首次同步会绑定上方 Anki 配置，请确认目标。");
       if (counts.create) lines.push("新公式标题下会写入隐藏 ID，必要时创建笔记类型和学科牌组。");
       lines.push("只更新安全字段，不删除卡片。");
+      if (checksMedia) lines.push("确认后也会补齐两端相同字段中缺失的图片和音频。");
       el.createEl("p", { cls: "af-help", text: lines.join("") });
     }
     if (plan.appearance === "upgrade") {
@@ -136,8 +169,26 @@ export class Review extends Modal {
         cls: "af-help",
         text: "冲突字段已跳过。展开查看两端内容，手动合并成一致后再次同步。其他安全字段可以照常写入。",
       });
+    if (counts.repaired)
+      el.createEl("p", { cls: "af-help", text: `已从本地补齐 ${counts.repaired} 个缺失附件。` });
+    if (!done && plan.rows.some((row) => row.confirmation))
+      el.createEl("p", {
+        cls: "af-style-info",
+        text: "请核对来源。未勾选的可疑条目会跳过，其他公式可照常同步。",
+      });
     const rows = el.createDiv({ cls: "af-rows" });
-    for (const row of plan.rows) details(rows, row);
+    const refresh = () => {
+      const top = rows.scrollTop;
+      const sourceId = rows.querySelector<HTMLInputElement>(".af-approve input:focus")?.dataset.sourceId;
+      this.onOpen();
+      const updated = el.querySelector<HTMLElement>(".af-rows");
+      if (updated) updated.scrollTop = top;
+      if (sourceId)
+        updated
+          ?.querySelector<HTMLInputElement>(`input[data-source-id="${sourceId}"]`)
+          ?.focus({ preventScroll: true });
+    };
+    for (const row of plan.rows) details(rows, row, done ? undefined : refresh);
     const actions = el.createDiv({ cls: "af-actions" });
     const allow = !done && plan.binding && counts.create + counts.update + counts.same > 0;
     actions.createEl("button", { text: done || !allow ? "关闭" : "取消" }).onclick = () => this.close();
@@ -149,7 +200,9 @@ export class Review extends Modal {
             ? "同步并更新外观"
             : counts.create + counts.update
               ? "同步安全字段"
-              : "核对同步记录",
+              : checksMedia
+                ? "核对记录和附件"
+                : "核对同步记录",
       });
       button.onclick = () => {
         this.release?.(true);

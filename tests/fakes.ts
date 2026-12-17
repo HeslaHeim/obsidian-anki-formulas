@@ -106,6 +106,9 @@ export class Lab implements Workspace {
         });
       case "retrieveMediaFile":
         return this.remoteMedia.get(p.filename) ?? false;
+      case "getMediaFilesNames":
+        assert.equal(p.pattern, "af_*");
+        return [...this.remoteMedia.keys()].filter((k) => k.startsWith("af_"));
     }
     this.writes.push(action);
     switch (action) {

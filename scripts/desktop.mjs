@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createLab, launchAnki, launchObsidian, until, json } from "./lab.mjs";
@@ -13,7 +13,11 @@ const pass = (line) => {
 };
 const artifacts = join(lab.dir, "report");
 await mkdir(artifacts);
-const screenshot = async (name) => obs.page.screenshot({ path: join(artifacts, name + ".png") });
+const screenshot = async (name) => {
+  if (name !== "failed")
+    await obs.page.locator(".notice:visible").first().waitFor({ state: "hidden", timeout: 12000 });
+  await obs.page.screenshot({ path: join(artifacts, name + ".png") });
+};
 
 try {
   anki = await launchAnki(lab);
@@ -135,6 +139,8 @@ try {
     );
     const form = win.locator(".af-settings");
     await form.locator(".af-advanced > summary").click();
+    const secret = form.locator('input[type="password"]');
+    if (!(await secret.inputValue())) await secret.fill(key);
     assert.equal(!!(await form.locator(".checkbox-container.is-enabled").count()), !enabled);
     await form.locator(".checkbox-container").first().click();
     await form.getByRole("button", { name: "保存设置" }).click();
@@ -383,6 +389,23 @@ try {
   pass(
     "Changing bytes under an existing image name created a new media reference and preserved the old bytes",
   );
+  // Only the isolated, freshly created collection may lose this generated fixture.
+  assert.equal(await call("getActiveProfile"), proof.profile);
+  assert.equal(resolve(await call("getMediaDirPath")), proof.media);
+  assert.match(newMedia, /^af_[0-9a-f]{64}\.png$/);
+  const afterImage = await current();
+  await call("deleteMediaFile", { filename: newMedia });
+  assert.equal(await call("retrieveMediaFile", { filename: newMedia }), false);
+  await review("sync-current");
+  assert.equal(await modal.locator(".af-row-same").count(), 3);
+  assert.equal(await call("retrieveMediaFile", { filename: newMedia }), false);
+  assert.match(await apply(), /补齐 1 个缺失附件/);
+  await close();
+  assert.equal(await call("retrieveMediaFile", { filename: newMedia }), secondPNG);
+  assert.deepEqual((await current()).fields, afterImage.fields);
+  pass(
+    "Sync repaired a missing media file byte for byte without rewriting fields, preview made no repairs",
+  );
   await writeAnki({ 推导: "<p>手写推导</p>" });
   for (let i = 0; i < 2; i++) {
     await runCurrent({ ".af-kept": 1, ".af-row-update": 0 });
@@ -598,6 +621,142 @@ try {
   assert.equal((await call("findNotes", { query: "" })).length, 5);
   pass(
     "Renaming the document carried its override, and restoring automatic naming did not move existing cards",
+  );
+  const getRich = async () => (await info([rich.noteId]))[0];
+  const getRichId = rich.fields.FormulaID.value;
+  const linkedSource = await readFile(join(vault, renamed), "utf8");
+  const beforeRecovery = await getRich();
+  const setEditor = async (text) => {
+    await page.evaluate(async (value) => {
+      const view = app.workspace.activeLeaf.view;
+      view.editor.setValue(value);
+      await view.save();
+    }, text);
+  };
+  await setEditor(richSource);
+  await review("sync-current");
+  assert.equal(await modal.locator(".af-row-protected").count(), 1);
+  assert.equal(await modal.locator(".af-apply").count(), 0);
+  assert((await modal.innerText()).includes(getRichId));
+  const optIn = modal.locator(".af-approve input");
+  assert.equal(await optIn.isChecked(), false);
+  await screenshot("source-check");
+  await optIn.click();
+  assert.equal(await optIn.isChecked(), true);
+  assert.equal(await modal.locator(".af-row-create").count(), 1);
+  await optIn.click();
+  assert.equal(await optIn.isChecked(), false);
+  assert.equal(await modal.locator(".af-apply").count(), 0);
+  await close();
+  assert.equal((await call("findNotes", { query: "" })).length, 5);
+  assert.equal(await readFile(join(vault, renamed), "utf8"), richSource);
+  assert.deepEqual((await getRich()).fields, beforeRecovery.fields);
+  pass("Restoring a backup without IDs forced a protected preview, with a reversible per-card choice");
+  await setEditor(linkedSource);
+  const duplicate = "公式/新副本.md";
+  await page.evaluate(
+    async ({ copy, md }) => {
+      await app.vault.create(copy, md);
+    },
+    { copy: duplicate, md: linkedSource.replace("小角度", "副本改写") },
+  );
+  await open(duplicate);
+  assert.match(await review("sync-current"), /重复 ID/);
+  assert.equal(await modal.locator(".af-apply").count(), 0);
+  await close();
+  assert.deepEqual((await getRich()).fields, beforeRecovery.fields);
+  const newFolder = "公式归档";
+  await page.evaluate(async (folder) => {
+    await app.fileManager.renameFile(app.vault.getAbstractFileByPath("公式"), folder);
+  }, newFolder);
+  const archived = "公式归档/归档/光学.md";
+  await until(
+    async () =>
+      (await state()).settings.folder === newFolder &&
+      (await state()).entries[note.fields.FormulaID.value].path === archived,
+    "Folder association not migrated",
+  );
+  await open(newFolder + "/新副本.md");
+  assert.match(await review("preview-folder"), /重复 ID/);
+  await close();
+  pass(
+    "Renaming the selected folder moved associations and the duplicate guard checked sources outside that folder",
+  );
+  const sample =
+    "### 列表里的代码\n$$a=b$$\n**笔记**\n1. ~~~md\n   ### 仅为示例\n   $$z$$\n   ~~~\n2. 说明\n   推导：这是正文。\n\n### 下一条\n$$u=v$$\n";
+  await setEditor(sample.replace("   ~~~\n2.", "\n2."));
+  assert.match(await review("sync-current"), /第 4 行的代码块缺少结束符/);
+  assert.equal(await modal.locator(".af-apply").count(), 0);
+  await screenshot("parse-warning");
+  await close();
+  await setEditor(sample);
+  await review("preview-current");
+  assert.equal(await modal.locator(".af-row-create").count(), 2);
+  await apply();
+  await close();
+  const listNotes = await info(await call("findNotes", { query: "" }));
+  assert.equal(listNotes.length, 7);
+  assert(!listNotes.some((n) => n.fields.展示名.value === "仅为示例"));
+  const listNote = listNotes.find((n) => n.fields.展示名.value === "列表里的代码");
+  assert.match(listNote.fields.笔记.value, /### 仅为示例/);
+  assert.match(listNote.fields.笔记.value, /推导：这是正文/);
+  assert.equal(listNote.fields.推导.value, "");
+  assert.equal(
+    (await readFile(join(vault, newFolder, "新副本.md"), "utf8")).match(/<!-- anki-formula:/g)?.length,
+    2,
+  );
+  pass(
+    "An unfinished fence stopped the document, then a valid nested example and continuation produced only the two real cards",
+  );
+  // Fail the first save after the real Anki field update, leaving the prior
+  // on-disk checkpoint intact. Only this temporary Obsidian instance is patched.
+  const listId = listNote.fields.FormulaID.value;
+  const originalBody = listNote.fields.笔记.value;
+  const readList = async () => (await info([listNote.noteId]))[0];
+  await changeText("推导：这是正文。", "推导：本地修改。");
+  await page.evaluate((id) => {
+    const instance = app.plugins.plugins["anki-formulas"];
+    const save = instance.saveData.bind(instance);
+    let armed = false;
+    instance.saveData = async (snapshot) => {
+      if (snapshot.entries[id]?.pending?.includes("笔记")) armed = true;
+      else if (armed) {
+        instance.saveData = save;
+        throw new Error("测试写盘失败");
+      }
+      return save(snapshot);
+    };
+  }, listId);
+  await command("sync-current");
+  await page.locator(".notice").filter({ hasText: "测试写盘失败" }).first().waitFor();
+  assert.deepEqual((await state()).entries[listId].pending, ["笔记"]);
+  assert.match((await readList()).fields.笔记.value, /本地修改/);
+  await call("updateNoteFields", { note: { id: listNote.noteId, fields: { 笔记: originalBody } } });
+  await page.evaluate(async (id) => {
+    await app.plugins.disablePlugin(id);
+    if (app.plugins.plugins[id]) throw Error("Test plugin failed to unload");
+    await app.plugins.enablePlugin(id);
+  }, "anki-formulas");
+  await page.waitForFunction(() => window.app.plugins.plugins["anki-formulas"]);
+  assert.equal(await page.evaluate(() => app.plugins.plugins["anki-formulas"].state.settings.port), port);
+  assert.equal(await page.evaluate(() => !!app.plugins.plugins["anki-formulas"].key), false);
+  await changePreview(true);
+  await changeText("$$a=b$$", "$$a=b+1$$");
+  for (let i = 0; i < 2; i++) {
+    assert.match(await review("sync-current"), /上次写入未完成核对/);
+    assert.equal(await modal.locator(".af-row-update").count(), i === 0 ? 1 : 0);
+    await apply();
+    await close();
+    const readback = await readList();
+    assert.equal(readback.fields.笔记.value, originalBody);
+    assert.match(readback.fields.公式.value, /a=b\+1/);
+    assert.deepEqual((await state()).entries[listId].pending, ["笔记"]);
+  }
+  await changeText("推导：本地修改。", "推导：这是正文。");
+  await runCurrent({ ".af-row-same": 2, ".af-conflict": 0 });
+  assert.equal((await state()).entries[listId].pending, undefined);
+  pass(
+    "Injected a failed final save, reloaded the plugin, protected the manual Anki edit twice, synced a safe field and resolved the conflict",
   );
   assert.deepEqual(rendererErrors, []);
   const pluginSha256 = createHash("sha256")

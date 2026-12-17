@@ -130,6 +130,18 @@
 .af-review .af-diff {
   margin: 6px 0;
 }
+.af-review .af-approve {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  color: var(--text-normal);
+  font-weight: 600;
+  cursor: pointer;
+}
+.af-review .af-approve input {
+  flex-shrink: 0;
+}
 .af-review .af-diff summary {
   cursor: pointer;
 }

@@ -72,6 +72,22 @@ export function workspace(app: App, save: (state: State) => Promise<void>): Work
     }
   }
 
+  async function resolveMedia(link: string, source: string) {
+    const rootPath = adapter.getBasePath();
+    const absolute = resolve(rootPath, source, "..", link);
+    if (!inside(rootPath, absolute)) throw new Error(`附件不在当前库中：${link}`);
+    let file = vault.getFileByPath(normalizePath(relative(rootPath, absolute)));
+    if (!file) {
+      file = metadataCache.getFirstLinkpathDest(link, source);
+      if (file && !link.includes("/") && vault.getFiles().filter((f) => f.name === file!.name).length > 1)
+        throw new Error(`存在同名附件，请写明路径：${link}`);
+    }
+    if (!file) throw new Error(`找不到附件：${link}`);
+    if (file.stat.size > 20 * 1024 * 1024) throw new Error(`附件超过 20 MiB：${link}`);
+    const key = file.path;
+    return { key, load: async () => new Uint8Array(await vault.readBinary(await fileAt(key))) };
+  }
+
   return {
     save,
     exists(path) {
@@ -90,21 +106,9 @@ export function workspace(app: App, save: (state: State) => Promise<void>): Work
         return next;
       });
     },
+    resolveMedia,
     async media(link, source) {
-      // Prefer an exact relative path. For a short Obsidian alias, reject ties
-      // rather than silently uploading a different diagram of the same name.
-      const rootPath = adapter.getBasePath();
-      const absolute = resolve(rootPath, source, "..", link);
-      if (!inside(rootPath, absolute)) throw new Error(`附件不在当前库中：${link}`);
-      let file = vault.getFileByPath(normalizePath(relative(rootPath, absolute)));
-      if (!file) {
-        file = metadataCache.getFirstLinkpathDest(link, source);
-        if (file && !link.includes("/") && vault.getFiles().filter((f) => f.name === file!.name).length > 1)
-          throw new Error(`存在同名附件，请写明路径：${link}`);
-      }
-      if (!file) throw new Error(`找不到附件：${link}`);
-      if (file.stat.size > 20 * 1024 * 1024) throw new Error(`附件超过 20 MiB：${link}`);
-      return new Uint8Array(await vault.readBinary(await fileAt(file.path)));
+      return (await resolveMedia(link, source)).load();
     },
   };
 }

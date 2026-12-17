@@ -1,7 +1,7 @@
 {
   "version": "1.13.4",
   "anki": "26.11",
-  "pluginSha256": "5e8cccc277ded560548e6535f7fc866312e215b9584a95e02aec953e66db4858",
+  "pluginSha256": "511823dd18f10f74df31b6f6f5fad82952b636e706aa99dd14ed715ef14b37eb",
   "fromZip": true,
   "results": [
     "Obsidian 1.13.4 loaded the bundled plugin and registered five commands",
@@ -16,6 +16,7 @@
     "Anki reviewer rendered real MathJax and confirmed matching front/back titles",
     "Moving the file and renaming the title kept IDs, manual tags, manual deck and review state",
     "Changing bytes under an existing image name created a new media reference and preserved the old bytes",
+    "Sync repaired a missing media file byte for byte without rewriting fields, preview made no repairs",
     "Anki-only edits survived two syncs and a same-field conflict survived three syncs while the safe field updated",
     "Manual convergence re-enabled updates for the resolved field",
     "A copied ID blocked both files and current-only sync, without creating duplicate notes",
@@ -26,8 +27,12 @@
     "The right-click deck override and actual ribbon button created one card in the exact deck with the file topic",
     "Desktop reviewer measured spacing, indents and mixed markers through three list levels",
     "The desktop Anki reviewer displayed blue headings, back search, three callout modes, highlight, strike and code",
-    "Renaming the document carried its override, and restoring automatic naming did not move existing cards"
+    "Renaming the document carried its override, and restoring automatic naming did not move existing cards",
+    "Restoring a backup without IDs forced a protected preview, with a reversible per-card choice",
+    "Renaming the selected folder moved associations and the duplicate guard checked sources outside that folder",
+    "An unfinished fence stopped the document, then a valid nested example and continuation produced only the two real cards",
+    "Injected a failed final save, reloaded the plugin, protected the manual Anki edit twice, synced a safe field and resolved the conflict"
   ],
-  "zipSha256": "cf948e6caba2020c7d35b85e4841e14940fc8ee770db059a59b84d5412571f24",
+  "zipSha256": "c3f0edbe3f7f27f9cc04bb31e11bc07769c9a32f2030e3110c16adea9ad1ff92",
   "ankiConnectSha256": "ec3a17fe23d802b6fc37e04ab263fb79a5c0b82990fcd340e9ea1a27ec7bb975"
 }

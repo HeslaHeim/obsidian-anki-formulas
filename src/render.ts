@@ -8,9 +8,57 @@ export { subjectFor };
 
 export interface Asset {
   name: string;
-  data: Uint8Array;
+  data?: Uint8Array;
 }
 export type ReadMedia = (target: string, source: string) => Promise<Uint8Array>;
+export interface MediaSource {
+  key: string;
+  load: () => Promise<Uint8Array>;
+}
+type Digest = { hash: string; data?: Uint8Array };
+export type MediaReader = ReadMedia | ((target: string, source: string) => Promise<Digest>);
+
+function digest(data: Uint8Array, target: string): Digest {
+  if (!data.length || data.length > 20 * 1024 * 1024) throw new Error(`附件为空或超过 20 MiB：${target}`);
+  return { hash: sha(data), data };
+}
+
+// One cache per pass. Only hashes survive preview. During application keep a
+// bounded LRU of bytes, keyed by resolved vault path rather than display name.
+export function mediaPass(
+  io: { media: ReadMedia; resolveMedia?: (target: string, source: string) => Promise<MediaSource> },
+  preview: boolean,
+): MediaReader {
+  const cache = new Map<string, Digest>();
+  const resolved = new Map<string, MediaSource>();
+  let bytes = 0;
+  return async (target: string, source: string) => {
+    const ref = JSON.stringify([source, target]);
+    let file = resolved.get(ref);
+    if (!file) {
+      file = io.resolveMedia
+        ? await io.resolveMedia(target, source)
+        : { key: ref, load: () => io.media(target, source) };
+      resolved.set(ref, file);
+    }
+    const found = cache.get(file.key);
+    if (found) {
+      cache.delete(file.key);
+      cache.set(file.key, found);
+      return found;
+    }
+    const value = digest(await file.load(), target);
+    if (preview) delete value.data;
+    else bytes += value.data!.byteLength;
+    cache.set(file.key, value);
+    while (bytes > 32 * 1024 * 1024) {
+      const oldest = cache.keys().next().value!;
+      bytes -= cache.get(oldest)!.data!.byteLength;
+      cache.delete(oldest);
+    }
+    return value;
+  };
+}
 export interface Rendered {
   values: Values;
   deck: string;
@@ -136,7 +184,7 @@ md.renderer.rules.image = (tokens, i) => {
   return `<img src="${name}" alt="${escapeHtml(size ? size[1]! : token.content)}"${width}>`;
 };
 
-async function attach(tokens: Token[], source: string, read: ReadMedia, assets: Asset[]): Promise<void> {
+async function attach(tokens: Token[], source: string, read: MediaReader, assets: Asset[]): Promise<void> {
   for (const token of tokens) {
     if (token.type === "image") {
       const src = String(token.attrGet("src") || "");
@@ -145,10 +193,10 @@ async function attach(tokens: Token[], source: string, read: ReadMedia, assets: 
         throw new Error("只允许库内相对路径的图片或音频，请先保存附件。");
       const ext = /\.(png|jpe?g|gif|webp|avif|bmp|mp3|m4a|wav|ogg)$/i.exec(path)?.[1]?.toLowerCase();
       if (!ext) throw new Error(`不支持的附件“${path}”，请改用 PNG、JPG、WebP 等本地图片或常用音频。`);
-      const data = await read(path, source);
-      if (!data.length || data.length > 20 * 1024 * 1024) throw new Error(`附件为空或超过 20 MiB：${path}`);
-      const name = `af_${sha(data)}.${ext}`;
-      assets.push({ name, data });
+      const raw = await read(path, source);
+      const { hash, data } = raw instanceof Uint8Array ? digest(raw, path) : raw;
+      const name = `af_${hash}.${ext}`;
+      assets.push(data ? { name, data } : { name });
       token.attrSet("src", name);
     } else if (token.children) await attach(token.children, source, read, assets);
     else if (token.type === "text" && /!\[\[|!\[[^\]]*\]\(/.test(token.content))
@@ -159,7 +207,7 @@ async function attach(tokens: Token[], source: string, read: ReadMedia, assets: 
 export async function renderMarkdown(
   markdown: string,
   path: string,
-  read: ReadMedia,
+  read: MediaReader,
   assets: Asset[] = [],
 ): Promise<string> {
   if (!markdown.trim()) return "";
@@ -196,7 +244,7 @@ export async function renderBlock(
   block: Block,
   path: string,
   settings: Settings,
-  read: ReadMedia,
+  read: MediaReader,
 ): Promise<Rendered> {
   const { subject, deck } = subjectFor(path, settings.rootDeck, settings.fileDecks);
   const media: Rendered["media"] = {};

@@ -42,6 +42,9 @@ export interface Entry {
   noteId?: number;
   cardId?: number;
   base: Hashes;
+  // An update was about to be dispatched. Until readback is durable these
+  // fields cannot use the old shared baseline to authorize another write.
+  pending?: Field[];
 }
 
 export interface State {
@@ -92,6 +95,10 @@ export function loadState(raw: unknown): State {
       typeof entry.base !== "object" ||
       typeof entry.path !== "string" ||
       (entry.phase === "linked" && !Number.isSafeInteger(entry.noteId)) ||
+      (entry.pending !== undefined &&
+        (entry.phase !== "linked" ||
+          !Array.isArray(entry.pending) ||
+          entry.pending.some((k) => !SYNCED.includes(k)))) ||
       Object.values(entry.base).some((h) => typeof h !== "string" || !/^[0-9a-f]{64}$/.test(h))
     )
       throw error;

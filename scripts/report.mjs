@@ -35,7 +35,16 @@ await writeFile(join(results, "desktop.json"), JSON.stringify(run, null, 2) + "\
 await copyFile(join(report, "review.json"), join(results, "review.json"));
 await copyFile(join(report, "rich-review.json"), join(results, "rich-review.json"));
 await copyFile(join(layout, "layout.json"), join(results, "layout.json"));
-for (const name of ["preview", "first-sync", "conflict", "settings", "file-deck", "appearance"])
+for (const name of [
+  "preview",
+  "first-sync",
+  "conflict",
+  "settings",
+  "file-deck",
+  "appearance",
+  "source-check",
+  "parse-warning",
+])
   await copyFile(join(report, name + ".png"), join(dest, name + ".png"));
 for (const name of [
   "phone-front",
@@ -82,7 +91,11 @@ try {
     await page.screenshot({ path: join(dest, file + ".png") });
   }
   await pair("phone-pair", ["phone-front", "phone-back"], ["正面", "背面"]);
-  await pair("list-spacing", ["lists-before", "lists-after"], ["调整前 · 1.1.0", "调整后 · 1.1.1"]);
+  await pair(
+    "list-spacing",
+    ["lists-before", "lists-after"],
+    ["调整前 · 1.1.0", "调整后 · " + manifest.version],
+  );
 } finally {
   await browser.close();
 }

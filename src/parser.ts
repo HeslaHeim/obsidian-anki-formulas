@@ -1,3 +1,4 @@
+import MarkdownIt, { type Token } from "markdown-it";
 import { UUID, type Content } from "./types";
 
 export interface Block {
@@ -55,58 +56,117 @@ export function addIds(source: string, insertions: Map<number, string>): string 
   );
 }
 
-// true = structure, false = literal (code/math), null = metadata/comment.
-function visibleLines(lines: string[]): (boolean | null)[] {
-  let yaml = lines[0]?.trim() === "---";
-  let fence = "",
-    comment = "",
-    display = "";
-  return lines.map((line, i) => {
-    const t = line.trim();
-    if (yaml) {
-      if (i > 0 && (t === "---" || t === "...")) yaml = false;
-      return null;
+// Read block boundaries without parsing inline content or opening any attachments.
+// Lists, blockquotes and code use the same nesting/indentation rules as the cards.
+const structure = new MarkdownIt({ html: false });
+structure.block.ruler.before(
+  "fence",
+  "af_region",
+  (state, start, end, silent) => {
+    const line = (i: number) => state.getLines(i, i + 1, state.blkIndent, false).trim();
+    const first = line(start);
+    const raw = state.src.slice(state.bMarks[start], state.eMarks[start]);
+    const top = !state.blkIndent && !raw.trimStart().startsWith(">");
+    const yaml = start === 0 && top && first === "---";
+    const comment = first.startsWith("%%")
+      ? "%%"
+      : first.startsWith("<!--") && !markerPrefix.test(first)
+        ? "-->"
+        : "";
+    // Stripping a compact label later must not expose a closing $$ as a new
+    // opener. Leave only the label line visible to the field scanner.
+    const boundary = top || /^\S/.test(raw);
+    const field = boundary ? label.exec(first) : null;
+    const body = field?.[3] ?? first;
+    const math = body.startsWith("$$") ? "$$" : body.startsWith("\\[") ? "\\]" : "";
+    // A flush-left field label terminates a list, even without an empty line.
+    if (!yaml && !comment && !math) {
+      if (!field && !(boundary && markerPrefix.test(first))) return false;
+      if (silent) return true;
+      if (!field && !first.includes("-->"))
+        (state.env.problems as string[]).push(
+          `第 ${start + 1} 行的注释缺少结束符 -->。请补全后重试，已跳过此文档。`,
+        );
+      state.line = start + 1;
+      state.push("af_field", "", 0).map = [start, start + 1];
+      return true;
     }
-    if (fence) {
-      if (t.startsWith(fence) && t.split("").every((c) => c === fence[0])) fence = "";
-      return false;
+    if (silent) return true;
+    const close = comment || math;
+    let last = start;
+    let closed = !yaml && body.slice(close === "-->" ? 4 : 2).includes(close);
+    while (!closed && ++last < end) {
+      const text = line(last);
+      // A marker's "-->" belongs to the ID, not a preceding unfinished comment.
+      if (!yaml && markerPrefix.test(text)) break;
+      // A second complete formula is not the closing line of this block.
+      // Plain closing delimiters may be followed by punctuation or prose.
+      if (
+        (math === "$$" && text.startsWith("$$") && text.slice(2).includes("$$")) ||
+        (math === "\\]" && text.startsWith("\\["))
+      )
+        break;
+      closed = yaml ? text === "---" || text === "..." : text.includes(close);
     }
-    if (comment) {
-      if (t.includes(comment)) comment = "";
-      return null;
+    if (!closed) {
+      const kind = yaml ? "文档属性" : comment ? "注释" : "数学块";
+      (state.env.problems as string[]).push(
+        `第 ${start + 1} 行的${kind}缺少结束符 ${yaml ? "---" : close}。请补全后重试，已跳过此文档。`,
+      );
     }
-    if (display) {
-      if (t.includes(display)) display = "";
-      return false;
+    state.line = closed ? last + 1 : end;
+    state.push(math ? "af_display" : "af_hidden", "", 0).map = [field ? start + 1 : start, state.line];
+    return true;
+  },
+  { alt: ["paragraph", "blockquote", "list", "reference"] },
+);
+
+// true = structure, false = literal, null = metadata/comment. Feed a final
+// newline so each consumed line of a fence has exactly one newline in content.
+function visibleLines(lines: string[], problems: string[]): (boolean | null)[] {
+  const visible: (boolean | null)[] = lines.map((line) => !/^(?: {4}|\t)/.test(line));
+  const tokens: Token[] = [];
+  structure.block.parse(lines.join("\n") + "\n", structure, { problems }, tokens);
+  for (const token of tokens) {
+    if (!token.map) continue;
+    const [start, end] = token.map;
+    if (token.type === "fence" && end - start !== (token.content.match(/\n/g)?.length ?? 0) + 2) {
+      problems.push(`第 ${start + 1} 行的代码块缺少结束符 ${token.markup}。请补全后重试，已跳过此文档。`);
     }
-    const openFence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-    if (openFence) {
-      fence = openFence[1]!;
-      return false;
-    }
-    if (markerPrefix.test(t)) return true;
-    for (const [start, end] of [
-      ["<!--", "-->"],
-      ["%%", "%%"],
-    ] as const) {
-      if (t.startsWith(start)) {
-        if (!t.slice(start.length).includes(end)) comment = end;
-        return null;
+    if (token.type === "af_hidden") visible.fill(null, start, end);
+    else if (
+      [
+        "fence",
+        "code_block",
+        "af_display",
+        "ordered_list_open",
+        "bullet_list_open",
+        "blockquote_open",
+        "table_open",
+      ].includes(token.type)
+    ) {
+      for (let i = start; i < end; i++) {
+        const line = lines[i]!;
+        if (token.type.endsWith("_open") && (markerPrefix.test(line) || label.test(line))) continue;
+        if (visible[i] !== null) visible[i] = false;
       }
     }
-    // An indented code example can include an unmatched display delimiter.
-    // It must not consume subsequent field labels or the next card.
-    if (/^(?: {4}|\t)/.test(line)) return false;
-    if (t.startsWith("$$") && !t.slice(2).includes("$$")) display = "$$";
-    if (t.startsWith("\\[") && !t.slice(2).includes("\\]")) display = "\\]";
-    return true;
-  });
+  }
+  return visible;
 }
 
 export function parseDocument(source: string): DocumentScan {
   const lines = source.replace(/^\uFEFF/, "").split(/\r?\n/);
-  const visible = visibleLines(lines);
   const scan: DocumentScan = { blocks: [], ids: [], problems: [] };
+  const visible = visibleLines(lines, scan.problems);
+  if (scan.problems.length) {
+    // Keep possible duplicate guards even when no writes to this file are safe.
+    lines.forEach((line, i) => {
+      const id = marker.exec(line.trim())?.[1]?.toLowerCase();
+      if (id && UUID.test(id)) scan.ids.push({ id, line: i + 1 });
+    });
+    return scan;
+  }
   let current:
     | {
         line: number;

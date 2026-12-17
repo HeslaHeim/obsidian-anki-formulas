@@ -27,6 +27,7 @@ type Action =
   | "findNotes"
   | "notesInfo"
   | "retrieveMediaFile"
+  | "getMediaFilesNames"
   | "createModel"
   | "createDeck"
   | "addNote"
@@ -37,6 +38,8 @@ export type Call = <T>(action: Action, params?: object) => Promise<T>;
 // Only explicit AnkiConnect error replies are definite rejections. A dropped response
 // to addNote must be reconciled by FormulaID before attempting another insert.
 export class Rejected extends Error {}
+// Failed before invoking a mutating action. This differs from losing its reply.
+export class NotSent extends Error {}
 
 export function loopback(port: number, key = "", timeout = 18000): Call {
   if (!Number.isInteger(port) || port < 1 || port > 65535)
@@ -86,13 +89,14 @@ export function loopback(port: number, key = "", timeout = 18000): Call {
         },
       );
       req.setTimeout(timeout, () => req.destroy(new Error("响应超时，请先预览核对结果。")));
-      req.on("error", (err) =>
+      req.on("error", (err: NodeJS.ErrnoException) => {
+        const message = `无法完成 ${action}（127.0.0.1:${port}）。请确认桌面 Anki 已打开并启用 AnkiConnect。${errorText(err)}`;
         reject(
-          new Error(
-            `无法完成 ${action}（127.0.0.1:${port}）。请确认桌面 Anki 已打开并启用 AnkiConnect。${errorText(err)}`,
-          ),
-        ),
-      );
+          err.syscall === "connect" && err.code === "ECONNREFUSED"
+            ? new NotSent(message)
+            : new Error(message),
+        );
+      });
       req.end(body);
     });
 }
@@ -146,13 +150,22 @@ export class Anki {
     return { profile, fingerprint };
   }
 
+  private async verifyWriteTarget() {
+    try {
+      if (!this.binding) throw new Error("目标配置尚未确认。");
+      await this.identify(this.binding);
+    } catch (e) {
+      throw new NotSent(errorText(e));
+    }
+  }
+
   private async write<T>(action: Action, params: object): Promise<T> {
-    if (!this.binding) throw new Error("目标配置尚未确认。");
-    await this.identify(this.binding);
+    await this.verifyWriteTarget();
     return this.call<T>(action, params);
   }
 
   async inspect(expected?: Binding): Promise<Binding> {
+    this.verifiedMedia.clear();
     const version = await this.call<number>("version");
     if (!Number.isInteger(version) || version < 6) throw new Error("请使用支持 v6 的 AnkiConnect。");
     this.binding = await this.identify(expected);
@@ -327,9 +340,25 @@ export class Anki {
     return { noteId: row.noteId, cardId: row.cards[0]!, values };
   }
 
-  async ensureMedia(assets: Asset[]) {
+  async mediaNames(): Promise<Set<string> | undefined> {
+    try {
+      const names = await this.call<string[]>("getMediaFilesNames", { pattern: "af_*" });
+      if (!Array.isArray(names) || names.some((n) => typeof n !== "string"))
+        throw new Error("无法读取媒体列表。");
+      return new Set(names);
+    } catch (e) {
+      // Older versions may not support this read-only optimization.
+      if (e instanceof Rejected && /unsupported action|unknown action|not supported/i.test(e.message))
+        return;
+      throw e;
+    }
+  }
+
+  async ensureMedia(assets: Asset[], known?: Set<string>) {
+    let storedCount = 0;
     for (const { name, data } of assets) {
       if (this.verifiedMedia.has(name)) continue;
+      if (!data) throw new Error("未重新读取附件，已停止媒体写入。");
       let previous = await this.call<string | false>("retrieveMediaFile", { filename: name });
       if (previous === false) {
         const stored = await this.write<string>("storeMediaFile", {
@@ -338,13 +367,16 @@ export class Anki {
           deleteExisting: false,
         });
         if (stored !== name) throw new Error(`媒体写入返回意外文件名：${name}。`);
+        storedCount++;
         previous = await this.call<string | false>("retrieveMediaFile", { filename: name });
       }
       if (typeof previous !== "string" || sha(Buffer.from(previous, "base64")) !== sha(data)) {
         throw new Error(`Anki 同名媒体被改过，已保护原件：${name}。`);
       }
       this.verifiedMedia.add(name);
+      known?.add(name);
     }
+    return storedCount;
   }
 
   async add(id: string, values: Values, deck: string) {
@@ -362,7 +394,19 @@ export class Anki {
     return noteId;
   }
 
-  async update(noteId: number, fields: Partial<Record<Field, string>>) {
-    if (Object.keys(fields).length) await this.write("updateNoteFields", { note: { id: noteId, fields } });
+  // Perform identity checks before the last field read. There is deliberately
+  // no further awaited operation between the comparison and dispatch.
+  async update(id: string, expected: Remote, select: (latest: Remote) => Partial<Record<Field, string>>) {
+    await this.verifyWriteTarget();
+    let fields: Partial<Values>;
+    try {
+      const latest = await this.lookup(id, expected.noteId, expected.cardId);
+      if (!latest) throw new Error("写入前找不到原卡，不会重建。");
+      fields = select(latest);
+    } catch (e) {
+      throw new NotSent(errorText(e));
+    }
+    if (Object.keys(fields).length)
+      await this.call("updateNoteFields", { note: { id: expected.noteId, fields } });
   }
 }
