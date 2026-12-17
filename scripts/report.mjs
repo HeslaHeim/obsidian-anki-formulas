@@ -1,0 +1,81 @@
+import { chromium } from "playwright-core";
+import { copyFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import assert from "node:assert/strict";
+
+const lab = resolve(".lab");
+const dest = resolve("docs/images");
+const results = resolve("docs/results");
+await Promise.all([dest, results].map((p) => mkdir(p, { recursive: true })));
+const list = [];
+for (const name of await readdir(lab)) {
+  if (!/^run-[\w-]+$/.test(name)) continue;
+  const report = join(lab, name, "report");
+  const file = join(report, "desktop.json");
+  const meta = await stat(file).catch(() => null);
+  if (meta) list.push({ report, mtime: meta.mtimeMs });
+}
+const latest = list.sort((a, b) => b.mtime - a.mtime)[0];
+assert(latest, "Run the desktop tests first.");
+const report = latest.report;
+const layout = join(lab, "layout");
+const run = JSON.parse(await readFile(join(report, "desktop.json"), "utf8"));
+const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+assert(run.fromZip, "Run the installer acceptance test using --zip");
+assert.equal(run.pluginSha256, sha(await readFile("dist/anki-formulas/main.js")));
+assert(
+  (await stat(join(layout, "layout.json"))).mtimeMs >= latest.mtime,
+  "Run test:layout on the current desktop result",
+);
+const manifest = JSON.parse(await readFile("manifest.json", "utf8"));
+run.zipSha256 = sha(await readFile("release/anki-formulas-" + manifest.version + ".zip"));
+run.ankiConnectSha256 = sha(await readFile(join(lab, "downloads/AnkiConnect.ankiaddon")));
+await writeFile(join(results, "desktop.json"), JSON.stringify(run, null, 2) + "\n");
+await copyFile(join(report, "review.json"), join(results, "review.json"));
+await copyFile(join(layout, "layout.json"), join(results, "layout.json"));
+for (const name of ["preview", "first-sync", "conflict"])
+  await copyFile(join(report, name + ".png"), join(dest, name + ".png"));
+for (const name of [
+  "phone-front",
+  "phone-back",
+  "phone-closed",
+  "phone-open",
+  "phone-bare",
+  "light-back",
+  "tablet-back",
+  "small-back",
+  "stress-inline",
+  "stress-display",
+])
+  await copyFile(join(layout, name + ".png"), join(dest, name + ".png"));
+
+// Present two complete, unmodified 390px viewport captures next to each other.
+const chrome =
+  process.env.AF_BROWSER || join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe");
+const browser = await chromium.launch({
+  executablePath: chrome,
+  headless: true,
+  args: ["--disable-background-networking", "--no-first-run"],
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 850, height: 906 }, deviceScaleFactor: 1 });
+  const sources = await Promise.all(
+    ["phone-front", "phone-back"].map(
+      async (name) =>
+        "data:image/png;base64," + (await readFile(join(layout, name + ".png"))).toString("base64"),
+    ),
+  );
+  await page.setContent(`<!doctype html><meta charset="utf-8">
+    <style>
+      body{margin:0;background:#0f1216;display:flex;justify-content:center;gap:20px;font-family:"Microsoft YaHei",sans-serif}
+      figure{margin:0}figcaption{color:#a0afb9;font-size:14px;line-height:42px;letter-spacing:2px}
+      img{display:block;width:390px;height:auto;box-shadow:0 0 0 1px #27313d;border-radius:14px}
+    </style>
+    <figure><figcaption>正面</figcaption><img src="${sources[0]}"></figure>
+    <figure><figcaption>背面</figcaption><img src="${sources[1]}"></figure>`);
+  await page.screenshot({ path: join(dest, "phone-pair.png") });
+} finally {
+  await browser.close();
+}
+console.log("Verified the tested build and exported GUI, Anki and layout evidence.");

@@ -1,0 +1,24 @@
+{
+  "version": "1.13.4",
+  "anki": "26.11",
+  "pluginSha256": "7dfaf8eea0005caa83e227daa657e363b0ce7c0fe6dcd97ba18c35fa1b7d2e47",
+  "fromZip": true,
+  "results": [
+    "Obsidian 1.13.4 loaded the bundled plugin and registered five commands",
+    "Settings UI selected a folder, checked the isolated profile and persisted no API key",
+    "Command palette preview and cancellation left Markdown and Anki untouched",
+    "Folder command created three ID-linked notes, one card each, with the correct deck, tag and local image",
+    "Current-document resync was idempotent",
+    "Anki reviewer rendered real MathJax and confirmed matching front/back titles",
+    "Moving the file and renaming the title kept IDs, manual tags, manual deck and review state",
+    "Changing bytes under an existing image name created a new media reference and preserved the old bytes",
+    "Anki-only edits survived two syncs and a same-field conflict survived three syncs while the safe field updated",
+    "Manual convergence re-enabled updates for the resolved field",
+    "A copied ID blocked both files and current-only sync, without creating duplicate notes",
+    "Deleting a test note in Anki was respected across two runs",
+    "Real insert command and partial retry after a missing diagram created only the failed note",
+    "One-click mode updated exactly one formula through the registered current-file command"
+  ],
+  "zipSha256": "f1489eb3c13256c2ffcc589edf7af11ee0d796d6893edb35e3cdc21674338c6f",
+  "ankiConnectSha256": "ec3a17fe23d802b6fc37e04ab263fb79a5c0b82990fcd340e9ea1a27ec7bb975"
+}

@@ -1,0 +1,13 @@
+node_modules/
+.lab/
+dist/
+release/
+coverage/
+*.log
+.obsidian/
+.trash/
+.env
+.env.local
+*.anki2
+*.apkg
+*.colpkg

@@ -1,0 +1,21 @@
+{
+  "front": {
+    "equations": 0,
+    "error": false,
+    "images": [],
+    "search": "https://www.google.com/search?q=%E6%8A%98%E5%B0%84%E5%AE%9A%E5%BE%8B",
+    "sections": 0,
+    "title": "折射定律",
+    "topic": "光学"
+  },
+  "back": {
+    "equations": 2,
+    "error": false,
+    "images": [
+      920
+    ],
+    "sections": 2,
+    "title": "折射定律",
+    "topic": "光学"
+  }
+}

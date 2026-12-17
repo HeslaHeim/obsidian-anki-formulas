@@ -1,0 +1,40 @@
+✔ library example produces three notes and treats chapters as structure (17.1648ms)
+✔ insertion snippet and template are reusable and never carry an identity (1.8507ms)
+✔ explicit field headings, compact labels and optional colons (0.5672ms)
+✔ YAML, inline examples, comments and fenced headings are not synced (0.7526ms)
+✔ ID insertion preserves CRLF, BOM, trailing bytes and all original lines (1.473ms)
+✔ malformed, misplaced and repeated markers cannot fall back to creates (0.7413ms)
+✔ bad registry versions fail closed (0.4314ms)
+✔ standalone private comments and examples are excluded without stripping math content (0.2667ms)
+✔ MathJax delimiters, aligned rows, untrusted HTML and normal markdown (14.9436ms)
+✔ wiki and Markdown media are content addressed with no local path dependency (8.0889ms)
+✔ unsafe or unsupported images are not fetched or silently uploaded (7.7593ms)
+✔ HTTPS links encode reserved characters and preserve engine parameters (3.1921ms)
+✔ short derivations are open, long ones are native details, empty sections vanish (7.2531ms)
+✔ preview is read-only; repeated sync doesn't modify the file or Anki (16.5065ms)
+✔ renaming a title, moving or renaming a file preserves the card, history, custom deck and tags (5.7464ms)
+✔ Anki-only edit is not adopted on reruns; conflicting fields stay blocked through independent updates (9.5654ms)
+✔ independent editing in every field leaves safe siblings eligible (8.0407ms)
+✔ conflict detected after preview also skips only the unsafe field (3.182ms)
+✔ deleted card, replaced card, deleted note and removed source never trigger destructive writes (3.0505ms)
+✔ duplicate IDs in one file, sibling guard files or Anki are quarantined (1.815ms)
+✔ partial rejection retries only the missing note, with the same UUID (3.0487ms)
+✔ lost add response is reconciled by identity, uncertain deletion remains protected (3.1661ms)
+✔ interrupted updates do not advance a baseline before successful readback (2.5992ms)
+✔ changed media bytes with the same path update only referencing fields, never overwrite remote media (5.1491ms)
+✔ media upload failure before add and a corrupt same-name media are retryable and non-destructive (1.879ms)
+✔ a newly converged field uploads its missing image after a manual merge (3.5011ms)
+✔ wrong Anki profile, model drift, storage failure and changed source abort before mutation (2.1244ms)
+✔ if registry is lost or FormulaID changed, divergent content stays safe (1.4245ms)
+✔ 81 unchanged entries are read in three bounded batches per pass with zero writes (126.1708ms)
+✔ Anki profile switch during a write and document change during upload stop affected fields (2.4228ms)
+✔ transport refuses nonnumeric destinations and ports outside the valid range (2.4956ms)
+✔ local HTTP harness checks v6, auth, malformed replies and refusal to follow redirects (187.3989ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1271.4313

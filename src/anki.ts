@@ -1,0 +1,303 @@
+import { request } from "node:http";
+import { modelParams } from "./card";
+import {
+  FIELDS,
+  MODEL,
+  SYNCED,
+  UUID,
+  errorText,
+  sha,
+  type Binding,
+  type Field,
+  type Values,
+} from "./types";
+import type { Asset } from "./render";
+
+type Action =
+  | "version"
+  | "getActiveProfile"
+  | "getMediaDirPath"
+  | "modelNames"
+  | "modelFieldNames"
+  | "modelTemplates"
+  | "deckNames"
+  | "findNotes"
+  | "notesInfo"
+  | "retrieveMediaFile"
+  | "createModel"
+  | "createDeck"
+  | "addNote"
+  | "updateNoteFields"
+  | "storeMediaFile";
+export type Call = <T>(action: Action, params?: object) => Promise<T>;
+
+// Only explicit AnkiConnect error replies are definite rejections. A dropped response
+// to addNote must be reconciled by FormulaID before attempting another insert.
+export class Rejected extends Error {}
+
+export function loopback(port: number, key = "", timeout = 18000): Call {
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new Error("本机端口必须是 1–65535 的整数。");
+  return <T>(action: Action, params = {}) =>
+    new Promise<T>((resolve, reject) => {
+      const body = JSON.stringify({ action, version: 6, params, ...(key && { key }) });
+      // Node's native HTTP transport doesn't send browser cookies, follow redirects,
+      // use the system HTTP proxy or require broadening AnkiConnect's origin list.
+      const req = request(
+        {
+          hostname: "127.0.0.1",
+          family: 4,
+          port,
+          method: "POST",
+          path: "/",
+          agent: false,
+          headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
+        },
+        (res) => {
+          if (res.statusCode !== 200) {
+            res.resume();
+            reject(new Error(`AnkiConnect ${action} 返回 HTTP ${res.statusCode}，已停止。`));
+            return;
+          }
+          const chunks: Buffer[] = [];
+          let size = 0;
+          res.on("data", (chunk: Buffer) => {
+            size += chunk.length;
+            if (size > 40 * 1024 * 1024) res.destroy(new Error("本机响应过大。"));
+            else chunks.push(chunk);
+          });
+          res.on("error", reject);
+          res.on("end", () => {
+            try {
+              const reply = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+              if (!reply || !Object.hasOwn(reply, "error") || !Object.hasOwn(reply, "result"))
+                throw new Error();
+              if (reply.error != null) {
+                const message = String(reply.error);
+                reject(new Rejected(`${action}：${key ? message.replaceAll(key, "•••") : message}`));
+              } else resolve(reply.result as T);
+            } catch {
+              reject(new Error(`${action} 未收到 AnkiConnect v6 响应。请检查端口。`));
+            }
+          });
+        },
+      );
+      req.setTimeout(timeout, () => req.destroy(new Error("响应超时，请先预览核对结果。")));
+      req.on("error", (err) =>
+        reject(
+          new Error(
+            `无法完成 ${action}（127.0.0.1:${port}）。请确认桌面 Anki 已打开并启用 AnkiConnect。${errorText(err)}`,
+          ),
+        ),
+      );
+      req.end(body);
+    });
+}
+
+interface Reference {
+  id: string;
+  noteId?: number;
+  cardId?: number;
+}
+interface Info {
+  noteId: number;
+  modelName: string;
+  cards: number[];
+  fields: Record<string, { value: string }>;
+}
+
+export interface Remote {
+  noteId: number;
+  cardId: number;
+  values: Values;
+}
+
+export class Anki {
+  private decks = new Set<string>();
+  private modelExists = false;
+  private verifiedMedia = new Set<string>();
+  private binding?: Binding;
+  constructor(private call: Call) {}
+
+  async identify(expected?: Binding): Promise<Binding> {
+    const profile = await this.call<string>("getActiveProfile");
+    const folder = await this.call<string>("getMediaDirPath");
+    if (typeof profile !== "string" || !profile || typeof folder !== "string" || !folder) {
+      throw new Error("未打开可识别的 Anki 用户配置，请先打开目标集合。");
+    }
+    const fingerprint = sha(profile + "\n" + folder.replace(/\\/g, "/"));
+    if (expected && (profile !== expected.profile || fingerprint !== expected.fingerprint)) {
+      throw new Error(
+        `Anki 用户或媒体目录已切换。当前为“${profile}”，请切回原集合“${expected.profile}”后重试。`,
+      );
+    }
+    return { profile, fingerprint };
+  }
+
+  private async write<T>(action: Action, params: object): Promise<T> {
+    if (!this.binding) throw new Error("目标配置尚未确认。");
+    await this.identify(this.binding);
+    return this.call<T>(action, params);
+  }
+
+  async inspect(expected?: Binding): Promise<Binding> {
+    const version = await this.call<number>("version");
+    if (!Number.isInteger(version) || version < 6) throw new Error("请使用支持 v6 的 AnkiConnect。");
+    this.binding = await this.identify(expected);
+    const models = await this.call<string[]>("modelNames");
+    if (!Array.isArray(models)) throw new Error("无法读取笔记类型列表。");
+    this.modelExists = models.includes(MODEL);
+    if (this.modelExists) await this.checkModel();
+    const decks = await this.call<string[]>("deckNames");
+    if (!Array.isArray(decks)) throw new Error("无法读取牌组列表。");
+    this.decks = new Set(decks);
+    return this.binding;
+  }
+
+  private async checkModel() {
+    const params = { modelName: MODEL };
+    const fields = await this.call<string[]>("modelFieldNames", params);
+    const templates = await this.call<Record<string, { Front: string; Back: string }>>(
+      "modelTemplates",
+      params,
+    );
+    if (
+      !Array.isArray(fields) ||
+      fields[0] !== FIELDS[0] ||
+      FIELDS.some((name) => !fields.includes(name)) ||
+      !templates ||
+      Object.keys(templates).length !== 1
+    ) {
+      throw new Error(`“${MODEL}”的字段或卡片数量不兼容。未覆盖已有模板，请先核对笔记类型。`);
+    }
+  }
+
+  async prepare(deck: string) {
+    if (!this.modelExists) {
+      await this.write("createModel", modelParams);
+      await this.checkModel();
+      this.modelExists = true;
+    }
+    if (!this.decks.has(deck)) {
+      await this.write("createDeck", { deck });
+      this.decks.add(deck);
+    }
+  }
+
+  async lookup(id: string, noteId?: number, cardId?: number): Promise<Remote | undefined> {
+    const item = (await this.lookupMany([{ id, noteId, cardId }])).get(id);
+    if (item instanceof Error) throw item;
+    return item;
+  }
+
+  // The search stays inside this plugin's note type and requested UUIDs. A single
+  // query checks for duplicates across decks, including notes the user moved.
+  async lookupMany(refs: Reference[]): Promise<Map<string, Remote | Error>> {
+    const result = new Map<string, Remote | Error>();
+    if (!this.modelExists) return result;
+    for (let start = 0; start < refs.length; start += 40) {
+      const group = refs.slice(start, start + 40);
+      const terms = group.map((ref) => {
+        if (!UUID.test(ref.id)) throw new Error("无效的公式 ID。");
+        return `"FormulaID:${ref.id}"`;
+      });
+      const query = `"note:${MODEL}" ` + (terms.length === 1 ? terms[0] : "(" + terms.join(" or ") + ")");
+      const found = await this.call<number[]>("findNotes", { query });
+      if (!Array.isArray(found) || found.some((n) => !Number.isSafeInteger(n)))
+        throw new Error("无法校验 Anki 公式 ID。");
+      const notes = Array.from(new Set([...found, ...group.flatMap((r) => (r.noteId ? [r.noteId] : []))]));
+      if (!notes.length) continue;
+      const records = await this.call<Info[]>("notesInfo", { notes });
+      if (!Array.isArray(records) || records.length !== notes.length)
+        throw new Error("Anki 笔记响应不完整。");
+      const byNumber = new Map(records.filter((row) => row?.noteId).map((row) => [row.noteId, row]));
+      if (found.some((id) => !byNumber.has(id))) throw new Error("查询到 ID，但无法读取笔记。请稍后重试。");
+      const byId = new Map<string, Info[]>();
+      for (const n of found) {
+        const record = byNumber.get(n)!;
+        const id = record.fields?.FormulaID?.value;
+        if (!id || !group.some((r) => r.id === id))
+          throw new Error("返回了不匹配的 FormulaID，已停止本批次。");
+        const list = byId.get(id) ?? [];
+        list.push(record);
+        byId.set(id, list);
+      }
+      for (const ref of group) {
+        const matches = byId.get(ref.id) ?? [];
+        try {
+          if (matches.length > 1) throw new Error("Anki 有多条笔记共用这个 ID，已全部跳过。");
+          if (ref.noteId && matches.length && ref.noteId !== matches[0]?.noteId)
+            throw new Error("Anki 笔记编号已变化，已阻止自动重绑。");
+          if (!matches.length) {
+            if (ref.noteId && byNumber.has(ref.noteId))
+              throw new Error("笔记类型或 FormulaID 与本地记录不符，已停止更新该条。");
+            continue;
+          }
+          result.set(ref.id, this.validate(matches[0]!, ref));
+        } catch (e) {
+          result.set(ref.id, new Error(errorText(e)));
+        }
+      }
+    }
+    return result;
+  }
+
+  private validate(row: Info, ref: Reference): Remote {
+    if (row.modelName !== MODEL || row.fields?.FormulaID?.value !== ref.id) {
+      throw new Error("笔记类型或 FormulaID 与本地记录不符，已停止更新该条。");
+    }
+    if (
+      !Array.isArray(row.cards) ||
+      row.cards.length !== 1 ||
+      !Number.isSafeInteger(row.cards[0]) ||
+      (ref.cardId && ref.cardId !== row.cards[0])
+    )
+      throw new Error("原卡片已删除、替换或数量异常，不重建卡片。");
+    const values = {} as Values;
+    for (const field of SYNCED) {
+      const value = row.fields[field]?.value;
+      if (typeof value !== "string") throw new Error(`Anki 缺少字段“${field}”。`);
+      values[field] = value;
+    }
+    return { noteId: row.noteId, cardId: row.cards[0]!, values };
+  }
+
+  async ensureMedia(assets: Asset[]) {
+    for (const { name, data } of assets) {
+      if (this.verifiedMedia.has(name)) continue;
+      let previous = await this.call<string | false>("retrieveMediaFile", { filename: name });
+      if (previous === false) {
+        const stored = await this.write<string>("storeMediaFile", {
+          filename: name,
+          data: Buffer.from(data).toString("base64"),
+          deleteExisting: false,
+        });
+        if (stored !== name) throw new Error(`媒体写入返回意外文件名：${name}。`);
+        previous = await this.call<string | false>("retrieveMediaFile", { filename: name });
+      }
+      if (typeof previous !== "string" || sha(Buffer.from(previous, "base64")) !== sha(data)) {
+        throw new Error(`Anki 同名媒体被改过，已保护原件：${name}。`);
+      }
+      this.verifiedMedia.add(name);
+    }
+  }
+
+  async add(id: string, values: Values, deck: string) {
+    const noteId = await this.write<number>("addNote", {
+      note: {
+        deckName: deck,
+        modelName: MODEL,
+        fields: { FormulaID: id, ...values },
+        tags: [deck.replace(/\s+/g, "_")],
+        options: { allowDuplicate: false },
+      },
+    });
+    if (!Number.isSafeInteger(noteId) || noteId <= 0)
+      throw new Error("新增未返回有效笔记编号。请重新预览以核对。");
+    return noteId;
+  }
+
+  async update(noteId: number, fields: Partial<Record<Field, string>>) {
+    if (Object.keys(fields).length) await this.write("updateNoteFields", { note: { id: noteId, fields } });
+  }
+}
