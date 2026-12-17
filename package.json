@@ -1,6 +1,7 @@
 {
   "name": "obsidian-anki-formulas",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "author": "Red（OpenAI Codex）",
   "private": true,
   "description": "Obsidian 公式同步到本机 Anki · 逐字段保护手动编辑",
   "type": "module",

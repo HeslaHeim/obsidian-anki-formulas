@@ -1,12 +1,14 @@
 # 公式同步 · Anki
 
+作者 **Red（OpenAI Codex）**
+
 在 Obsidian 按学科写公式，在桌面 Anki 里复习。插件只在你下达命令时连接这台电脑的 AnkiConnect。每条公式对应一条笔记、一张卡。
 
-[下载安装包](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/download/v1.0.0/anki-formulas-1.0.0.zip) · [完整示例、源码与校验文件](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/tag/v1.0.0) · [卡片预览](docs/images/phone-pair.png)
+[下载安装包](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/download/v1.0.1/anki-formulas-1.0.1.zip) · [完整示例、源码与校验文件](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/tag/v1.0.1) · [卡片预览](docs/images/phone-pair.png)
 
 ## 从这里开始
 
-1. 解压 `anki-formulas-1.0.0.zip`，把整个 `anki-formulas` 文件夹复制到目标库的 `.obsidian/plugins/` 下。目录里应直接看见 `main.js`、`manifest.json`、`styles.css`。完整版的 `release/` 目录也包含此安装包。
+1. 解压 `anki-formulas-1.0.1.zip`，把整个 `anki-formulas` 文件夹复制到目标库的 `.obsidian/plugins/` 下。目录里应直接看见 `main.js`、`manifest.json`、`styles.css`。完整版的 `release/` 目录也包含此安装包。
 2. 在 Obsidian 的第三方插件列表中启用 **公式同步 · Anki**。打开桌面 Anki，切换到你打算使用的用户配置，确认已启用 [AnkiConnect](https://ankiweb.net/shared/info/2055492159)。
 3. 打开插件设置，点 **选择**，选定公式文件夹。点 **只读检查连接**，确认显示的配置名，然后点 **保存设置**。保留现有端口、密钥及安全设置。
 4. 在 `光学.md` 的空白行按 `Ctrl+P`，执行 **插入公式块**。填入名称和公式，保存。首次建议执行 **预览当前文档**，核对目标和变更后点击 **同步安全字段**。
