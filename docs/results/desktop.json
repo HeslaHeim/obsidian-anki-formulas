@@ -1,9 +1,5 @@
 {
   "version": "1.13.4",
-  "installed": {
-    "author": "Red（OpenAI Codex）",
-    "version": "1.0.1"
-  },
   "anki": "26.11",
   "pluginSha256": "7dfaf8eea0005caa83e227daa657e363b0ce7c0fe6dcd97ba18c35fa1b7d2e47",
   "fromZip": true,
@@ -23,6 +19,6 @@
     "Real insert command and partial retry after a missing diagram created only the failed note",
     "One-click mode updated exactly one formula through the registered current-file command"
   ],
-  "zipSha256": "fedbc52391351bef70bace047e2bd43c023c2ef19f1fe4e612b1c63aa749b54a",
+  "zipSha256": "f1489eb3c13256c2ffcc589edf7af11ee0d796d6893edb35e3cdc21674338c6f",
   "ankiConnectSha256": "ec3a17fe23d802b6fc37e04ab263fb79a5c0b82990fcd340e9ea1a27ec7bb975"
 }

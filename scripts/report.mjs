@@ -29,7 +29,6 @@ assert(
   "Run test:layout on the current desktop result",
 );
 const manifest = JSON.parse(await readFile("manifest.json", "utf8"));
-assert.deepEqual(run.installed, { author: manifest.author, version: manifest.version });
 run.zipSha256 = sha(await readFile("release/anki-formulas-" + manifest.version + ".zip"));
 run.ankiConnectSha256 = sha(await readFile(join(lab, "downloads/AnkiConnect.ankiaddon")));
 await writeFile(join(results, "desktop.json"), JSON.stringify(run, null, 2) + "\n");

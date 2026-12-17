@@ -1,9 +1,9 @@
 {
   "id": "anki-formulas",
   "name": "公式同步 · Anki",
-  "version": "1.0.1",
+  "version": "1.0.0",
   "minAppVersion": "1.8.7",
   "description": "按学科将 Markdown 公式同步到本机 Anki。预览变更，逐字段保护手动修改。",
-  "author": "Red（OpenAI Codex）",
+  "author": "Red",
   "isDesktopOnly": true
 }

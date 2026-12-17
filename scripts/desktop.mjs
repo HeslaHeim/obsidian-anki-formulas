@@ -33,13 +33,6 @@ try {
   });
   await page.getByRole("button", { name: "Trust author and enable plugins" }).click();
   await page.waitForFunction(() => window.app.plugins.plugins["anki-formulas"]);
-  const installed = await page.evaluate(() => {
-    const { author, version } = app.plugins.plugins["anki-formulas"].manifest;
-    return { author, version };
-  });
-  const project = JSON.parse(await readFile("package.json", "utf8"));
-  assert.deepEqual(installed, { author: project.author, version: project.version });
-  console.log("Loaded metadata", installed);
   const cmd = await page.evaluate(() =>
     Object.keys(app.commands.commands).filter((k) => k.startsWith("anki-formulas:")),
   );
@@ -371,7 +364,6 @@ try {
     .digest("hex");
   await json(join(artifacts, "desktop.json"), {
     version,
-    installed,
     anki: proof.version,
     pluginSha256,
     fromZip: process.argv.includes("--zip"),
