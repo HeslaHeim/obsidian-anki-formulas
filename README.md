@@ -1,15 +1,30 @@
 # 公式同步 · Anki
 
-在 Obsidian 写公式，保存后点左侧的图层按钮，就能在 Anki 复习。每条公式生成一条笔记、一张卡。插件只在你主动操作时连接这台电脑的 AnkiConnect。
+在 Obsidian 左侧工具栏，**左键点 Σ 选模板，右键点 Σ 检查差异或同步到 Anki**。公式、知识点、代码可以写在同一份文档里，每个卡片标题生成一条笔记、一张卡。插件只在你主动操作时连接本机 AnkiConnect。
 
-[下载安装包](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/download/v1.1.2/anki-formulas-1.1.2.zip) · [源码、示例及校验文件](https://github.com/HeslaHeim/obsidian-anki-formulas/releases/tag/v1.1.2) · [使用指南](docs/使用指南.md) · [卡片预览](docs/images/phone-pair.png)
+[已发布的安装包与校验文件](https://github.com/HeslaHeim/obsidian-anki-formulas/releases) · [使用指南](docs/使用指南.md) · [卡片预览](docs/images/phone-pair.png)
 
 ## 从这里开始
 
-1. 解压 `anki-formulas-1.1.2.zip`，将整个 `anki-formulas` 文件夹放到目标库的 `.obsidian/plugins/` 里。**从旧版升级时，保留原有的 `data.json`。**
+1. 解压 `anki-formulas-1.2.0.zip`，将整个 `anki-formulas` 文件夹放到目标库的 `.obsidian/plugins/` 里。**从旧版升级时，保留原有的 `data.json`。**
 2. 在 Obsidian 的第三方插件列表中启用 **公式同步 · Anki**。打开桌面 Anki，切换到你打算使用的用户配置，确认已启用 [AnkiConnect](https://ankiweb.net/shared/info/2055492159)。
-3. 在[设置](docs/images/settings.png)里选择**公式文件夹**。默认父牌组为 `数理`，也可从 Anki 选择。点 **保存设置**。使用密钥或自定义端口时再展开「高级设置」。
-4. 在 `光学.md` 里写下方的公式，或按 `Ctrl+P` 选择 **插入公式块**。保存后点左侧图层按钮，首次核对 Anki 用户和目标牌组，再确认同步。
+3. 在[设置](docs/images/settings.png)里按需选择**公式文件夹**和**默认父牌组**。只同步当前文档或它所在的文件夹时，公式文件夹可以留空。默认父牌组为 `数理`。
+4. 把光标放在空白行，[左键点 Σ 选模板](docs/images/template-menu.png)。[标题文字已选中](docs/images/ribbon-template.png)，直接输入名称，填好正文并保存。
+5. [右键点 Σ](docs/images/ribbon-menu.png)，选择 **检查当前文档差异** 或 **同步当前文档**。首次确认时核对 Anki 用户和目标牌组。选择 **同步所在文件夹** 可以一起处理同目录及子目录中的文档，库根目录只处理本层。
+
+## 选哪种模板
+
+| 左键菜单 | 标题下填写 | 示例 |
+| --- | --- | --- |
+| [公式](templates/公式块.md) | 数学式、推导、笔记 | [光学](examples/光学.md) · [卡面](docs/images/phone-pair.png) |
+| [知识点](templates/知识点块.md) | 要点、说明、笔记，纯文字即可 | [迭代器和列表](examples/python.md) · [卡面](docs/images/phone-concept.png) |
+| [代码](templates/代码块.md) | 用法、示例、笔记，前两项至少填一项 | [Python](docs/images/phone-python.png) · [MATLAB](docs/images/phone-matlab.png) |
+
+在 `python.md` 或 `MATLAB.md` 中选择 **代码**，插件会填好对应的代码围栏。想用其他语言，直接改围栏第一行。代码会在同步时高亮，离线复习不需要额外安装插件。示例没填时整个分区隐藏。
+
+按 `Ctrl+P` 搜索 **插入公式块**、**插入知识点块** 或 **插入代码块** 也能直接插入模板。
+
+## 写一条公式
 
 ```markdown
 ### 折射定律
@@ -28,7 +43,9 @@ $$
 > 入射角和折射角都从**法线**量起。
 ```
 
-推导和笔记都可以省去。公式标题支持二至五级，默认插入三级标题，二级标题可以留给章节。加粗、删除线、高亮、文字颜色、[多级列表](docs/images/list-spacing.png)、代码块、行间空白和可折叠 Callout 的写法见[波动光学示例](examples/波动光学.md)和[卡面效果](docs/images/phone-rich-open.png)。
+推导和笔记可留空或省略，卡面会隐藏对应分区。沿用模板时让 `**推导**` 和 `**笔记**` 各占一行。想同行写正文时加冒号，如 `笔记：角度从法线量起。`。`**推导**过程见教材` 会保留为正文。
+
+公式标题支持二至五级，默认插入三级标题，二级标题可以留给章节。加粗、删除线、高亮、文字颜色、[多级列表](docs/images/list-spacing.png)、代码块、行间空白和可折叠 Callout 的写法见[波动光学示例](examples/波动光学.md)和[卡面效果](docs/images/phone-rich-open.png)。
 
 ## 牌组怎么选
 
@@ -43,7 +60,7 @@ $$
 - 列表里的代码示例不会生成卡片。[代码块缺少结束符](docs/images/parse-warning.png)时，按提示行号补全后再同步，其他文档可以继续。
 - 同一字段在两边都改过时，插件保留 Anki 内容并显示冲突，继续处理其他安全字段。反复执行不会清除冲突。没有自动删除、重建已删卡或远程同步命令。
 - 卡片使用内置 MathJax，媒体从 Anki 媒体库加载。两端字段一致但附件丢失时，再同步一次即可从库内原件补齐。正反面右上角的放大镜都只在点按时搜索公式名。
-- 从 1.0 或 1.1.0 升级时，在预览里确认[同步并更新外观](docs/images/appearance.png)，已有卡片也会使用紧凑的列表排版。自行改过的卡片模板和样式会保留。
+- 从旧版升级时，在预览里确认[同步并更新外观](docs/images/appearance.png)，原版公式卡也会使用代码配色。包含代码的字段可能出现高亮标记差异。自行改过的卡片模板和样式会保留。
 
 ## 文档与示例
 

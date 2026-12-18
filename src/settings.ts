@@ -164,7 +164,7 @@ export class FormulaSettings extends PluginSettingTab {
     let folder: TextComponent;
     new Setting(el)
       .setName("公式文件夹")
-      .setDesc("含子文件夹。留空时仅可同步当前文档。")
+      .setDesc("用于「同步指定文件夹」，包含子文件夹。留空也能同步当前文档和所在文件夹。")
       .addText((t) => {
         folder = t;
         t.setPlaceholder("选择库内文件夹")
@@ -211,7 +211,7 @@ export class FormulaSettings extends PluginSettingTab {
     advanced.createEl("summary", { text: "高级设置" });
     new Setting(advanced)
       .setName("插入时的标题层级")
-      .setDesc("只影响新插入的公式块。同步时识别二至五级公式标题。")
+      .setDesc("适用于新插入的公式、知识点和代码。同步时识别二至五级标题。")
       .addDropdown((d) =>
         d
           .addOptions({ "2": "二级 ##", "3": "三级 ###", "4": "四级 ####", "5": "五级 #####" })
@@ -230,7 +230,9 @@ export class FormulaSettings extends PluginSettingTab {
       );
     new Setting(advanced)
       .setName("同步前预览")
-      .setDesc("默认首次确认，之后一键同步。遇到冲突、错误或受保护条目始终预览。")
+      .setDesc(
+        "首次同步、出现冲突或错误、有受保护条目时始终预览。同步库根目录或指定范围外的文件夹也会先预览。",
+      )
       .addToggle((t) =>
         t.setValue(draft.previewFirst).onChange((v) => {
           draft.previewFirst = v;

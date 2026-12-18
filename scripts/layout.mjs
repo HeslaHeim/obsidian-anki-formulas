@@ -15,6 +15,7 @@ const result = candidates.sort((a, b) => b.mtime - a.mtime)[0];
 assert(result, "Run npm run test:desktop first");
 const cards = JSON.parse(await readFile(result.path, "utf8"));
 const rich = JSON.parse(await readFile(join(dirname(result.path), "rich-card.json"), "utf8"));
+const templates = JSON.parse(await readFile(join(dirname(result.path), "templates.json"), "utf8"));
 const previous = JSON.parse(await readFile(join(dirname(result.path), "previous-card.json"), "utf8"));
 const main = cards.find((c) => c.fields.展示名.value === "折射定律");
 const long = cards.find((c) => c.fields.展示名.value === "全反射的临界角");
@@ -175,7 +176,8 @@ async function render(side, width, height, dark, key, topic = "光学") {
     assert.equal(metrics.accent, "32px");
     assert.equal(metrics.sections, 0);
   } else {
-    assert(metrics.math);
+    if (/class="af af-back af-(?:code|concept)"/.test(side)) assert.equal(metrics.math, false);
+    else assert(metrics.math);
     if (metrics.sections) {
       assert(metrics.sectionSize > metrics.text && metrics.sectionSize < metrics.heading);
       const [r, g, b] = metrics.sectionColor.match(/\d+/g).map(Number);
@@ -270,6 +272,57 @@ try {
       empty.sections,
     );
   }
+  const highlighting = [];
+  for (const [width, height, dark, device] of viewports) {
+    for (const [language, card] of Object.entries(templates)) {
+      const key = device + "-" + language;
+      const topic = language === "matlab" ? "MATLAB" : "python";
+      const item = await render(card.answer, width, height, dark, key, topic);
+      assert.equal(item.sections, language === "concept" ? 2 : 3);
+      const titles = await page.locator(".af h3").allTextContents();
+      assert.deepEqual(titles, language === "concept" ? ["要点", "说明"] : ["用法", "示例", "笔记"]);
+      if (language === "concept") continue;
+      const colors = await page.locator(".af-secondary pre").evaluate((pre) => {
+        const color = (s) => getComputedStyle(pre.querySelector(s)).color;
+        return {
+          normal: color("code"),
+          numeric: color(".hljs-number"),
+          builtin: color(".hljs-built_in"),
+          comment: color(".hljs-comment"),
+          surface: getComputedStyle(pre).backgroundColor,
+          overflow: getComputedStyle(pre).overflowX,
+          pane: pre.clientWidth,
+          content: pre.scrollWidth,
+        };
+      });
+      assert.equal(new Set([colors.normal, colors.numeric, colors.builtin, colors.comment]).size, 4);
+      assert.equal(colors.overflow, "auto");
+      assert(colors.pane < width);
+      for (const color of [colors.normal, colors.numeric, colors.builtin, colors.comment]) {
+        const luminance = (rgb) =>
+          rgb
+            .match(/\d+/g)
+            .slice(0, 3)
+            .map((n) => Number(n) / 255)
+            .reduce(
+              (l, v, i) =>
+                l + [0.2126, 0.7152, 0.0722][i] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4),
+              0,
+            );
+        const a = luminance(color),
+          b = luminance(colors.surface);
+        assert((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, key + " contrast " + color);
+      }
+      highlighting.push({ key, ...colors });
+    }
+  }
+  assert.notEqual(
+    highlighting.find((v) => v.key === "phone-python").numeric,
+    highlighting.find((v) => v.key === "light-python").numeric,
+  );
+  console.log(
+    "PASS Knowledge, Python and MATLAB sections, code colors, contrast and overflow in six viewports",
+  );
   await render(previous.answer, 390, 844, true, "previous-rich", "波动光学");
   await checkLists("phone-1.1.0", true);
   // Isolate list boundaries from the rest of the card. Keep the original
@@ -310,7 +363,7 @@ try {
   assert(Math.abs(boundaries.single - boundaries.font * 0.65) < 0.1);
   const wide = Array.from({ length: 55 }, (_, i) => "x_{" + i + "}").join("+");
   await render(
-    rich.answer.replace("wavelength = 600e-9", "wavelength = " + "2 + ".repeat(100) + "1"),
+    rich.answer.replace("wavelength = ", "wavelength = " + "2 + ".repeat(100)),
     320,
     568,
     true,
@@ -395,6 +448,7 @@ try {
         engine: browser.version(),
         source: basename(result.path),
         measurements,
+        highlighting,
         listChecks,
         boundaries,
         blockedNavigation: calls.length,

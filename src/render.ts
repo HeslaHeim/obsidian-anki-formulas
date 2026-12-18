@@ -2,6 +2,7 @@ import MarkdownIt, { type Token } from "markdown-it";
 import type { Block } from "./parser";
 import { subjectFor } from "./decks";
 import { installCallouts } from "./callouts";
+import { installCode, languageForFile } from "./code";
 import { installFormatting } from "./formatting";
 import { sha, type Content, type Settings, type Values } from "./types";
 export { subjectFor };
@@ -67,6 +68,7 @@ export interface Rendered {
 
 const md = new MarkdownIt({ html: false, breaks: true, linkify: false, typographer: false });
 installFormatting(md);
+installCode(md);
 installCallouts(md);
 const escapeHtml = md.utils.escapeHtml;
 
@@ -211,7 +213,7 @@ export async function renderMarkdown(
   assets: Asset[] = [],
 ): Promise<string> {
   if (!markdown.trim()) return "";
-  const env = {};
+  const env = { afLanguage: languageForFile(path) };
   const tokens = md.parse(markdown, env);
   await attach(tokens, path, read, assets);
   return md.renderer.render(tokens, md.options, env).trim();
@@ -268,9 +270,18 @@ export async function renderBlock(
   for (const field of ["公式", "推导", "笔记"] as const) {
     const assets: Asset[] = [];
     let html = await renderMarkdown(block.text[field], path, read, assets);
-    if (field === "公式" && !html) throw new Error("公式内容为空。");
+    // Anki's conditional sections require an actually empty string. Empty
+    // paragraphs, invisible spaces and link definitions must not leave a heading.
     if (
+      !assets.length &&
+      !/<hr\b/.test(html) &&
+      !html.replace(/<[^>]*>/g, "").replace(/[\s\u200b\u200c\u200d\u2060\ufeff]/gu, "")
+    )
+      continue;
+    if (
+      block.kind === "formula" &&
       field === "推导" &&
+      html &&
       !html.includes('class="af-callout"') &&
       [...block.text[field].replace(/!\[\[.*?\]\]|!\[.*?\]\(.*?\)|\s/g, "")].length > 50
     ) {
@@ -278,6 +289,11 @@ export async function renderBlock(
     }
     values[field] = html;
     if (assets.length) media[field] = assets;
+  }
+  if (!values.公式) {
+    if (block.kind === "formula") throw new Error("公式内容为空。");
+    if (block.kind === "concept") throw new Error("请填写知识点的要点。");
+    if (!values.推导) throw new Error("请填写用法或示例，空代码块不会生成卡片。");
   }
   return { values, deck, media };
 }

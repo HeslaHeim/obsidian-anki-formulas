@@ -47,12 +47,27 @@ try {
   const cmd = await page.evaluate(() =>
     Object.keys(app.commands.commands).filter((k) => k.startsWith("anki-formulas:")),
   );
-  assert.equal(cmd.length, 5);
+  assert.deepEqual(
+    cmd.sort(),
+    [
+      "insert-formula",
+      "insert-concept",
+      "insert-code",
+      "preview-current",
+      "sync-current",
+      "preview-folder",
+      "sync-folder",
+      "preview-containing",
+      "sync-containing",
+    ]
+      .map((id) => "anki-formulas:" + id)
+      .sort(),
+  );
   const version = await page.evaluate(
     () =>
       app.getVersion?.() ?? navigator.userAgent.match(/obsidian\/([\d.]+)/i)?.[1] ?? navigator.userAgent,
   );
-  pass(`Obsidian ${version} loaded the bundled plugin and registered five commands`);
+  pass(`Obsidian ${version} loaded the bundled plugin and registered all nine commands`);
   await page.evaluate(async () => {
     await app.setting.open();
     await app.setting.openTabById("anki-formulas");
@@ -125,7 +140,7 @@ try {
     await until(() => windowSettings.isClosed(), "Settings still open", 5000);
   await page.bringToFront();
   pass("Settings UI selected a folder, checked the isolated profile and persisted no API key");
-  async function changePreview(enabled) {
+  async function changePreview(enabled, heading) {
     await page.evaluate(async () => {
       await app.setting.open();
       await app.setting.openTabById("anki-formulas");
@@ -142,6 +157,8 @@ try {
     const secret = form.locator('input[type="password"]');
     if (!(await secret.inputValue())) await secret.fill(key);
     assert.equal(!!(await form.locator(".checkbox-container.is-enabled").count()), !enabled);
+    if (heading !== undefined)
+      await form.locator(".af-advanced").getByRole("combobox").selectOption(String(heading));
     await form.locator(".checkbox-container").first().click();
     await form.getByRole("button", { name: "保存设置" }).click();
     await until(
@@ -175,11 +192,37 @@ try {
     assert(await page.evaluate((k) => app.commands.executeCommandById("anki-formulas:" + k), name));
   }
   const modal = page.locator(".af-review");
+  const ribbon = page.locator(".af-ribbon");
+  async function chooseTemplate(name, capture = false) {
+    await ribbon.click();
+    const picker = page.locator(".menu").filter({ hasText: "选择模板" });
+    await picker.waitFor();
+    if (capture) await screenshot("template-menu");
+    if (name) await picker.getByText(name, { exact: true }).click();
+    else await page.keyboard.press("Escape");
+    await picker.waitFor({ state: "hidden" });
+  }
+  async function ribbonMenu() {
+    assert.equal(await ribbon.count(), 1);
+    await ribbon.click({ button: "right" });
+    const menu = page.locator(".menu").filter({ hasText: "检查当前文档差异" });
+    await menu.waitFor();
+    assert.equal(await page.locator(".menu:visible").count(), 1);
+    return menu;
+  }
+  async function action(name, menu) {
+    const opened = menu ?? (await ribbonMenu());
+    await opened.locator(".menu-item").filter({ hasText: name }).click();
+    await opened.waitFor({ state: "hidden" });
+  }
+  const waitPreview = async () => {
+    await modal.locator(".modal-title").filter({ hasText: "同步预览" }).waitFor({ timeout: 22000 });
+    return modal.innerText();
+  };
   const review = async (name, viaMenu) => {
     if (viaMenu) await palette(viaMenu);
     else await command(name);
-    await modal.locator(".modal-title").filter({ hasText: "同步预览" }).waitFor({ timeout: 22000 });
-    return modal.innerText();
+    return waitPreview();
   };
   async function apply() {
     await modal.locator(".af-apply").click();
@@ -192,7 +235,155 @@ try {
     await modal.locator(".af-actions button").first().click();
     await modal.waitFor({ state: "hidden" });
   }
+  const lesson = "课堂/近代物理/光电效应.md";
+  const exercise = "课堂/近代物理/习题/能量.md";
+  const peer = "课堂/近代物理/波粒二象性.md";
+  const sibling = "课堂/力学.md";
+  const intro = "## 光子\n\n\n## 课后练习\n";
+  await page.evaluate(
+    async ({ lesson, intro }) => {
+      await app.vault.createFolder("课堂/近代物理/习题");
+      await app.vault.create(lesson, intro);
+    },
+    { lesson, intro },
+  );
+  await open(lesson);
+  const editorState = () =>
+    page.evaluate(() => {
+      const editor = app.workspace.activeLeaf.view.editor;
+      return {
+        text: editor.getValue(),
+        selected: editor.getSelection(),
+        focused: editor.hasFocus(),
+        from: editor.getCursor("from"),
+        to: editor.getCursor("to"),
+      };
+    });
+  const position = async (line, ch, endLine = line, endCh = ch) =>
+    page.evaluate(
+      ([line, ch, endLine, endCh]) => {
+        const editor = app.workspace.activeLeaf.view.editor;
+        editor.focus();
+        editor.setSelection({ line, ch }, { line: endLine, ch: endCh });
+      },
+      [line, ch, endLine, endCh],
+    );
+  await position(2, 0);
+  await chooseTemplate(null, true);
+  assert.equal((await editorState()).text, intro);
+  await chooseTemplate("公式");
+  const inserted = await editorState();
+  assert.equal(
+    inserted.text,
+    "## 光子\n\n### 公式名称\n\n$$\n\n$$\n\n**推导**\n\n\n**笔记**\n\n\n## 课后练习\n",
+  );
+  assert.equal(inserted.selected, "公式名称");
+  assert.equal(inserted.focused, true);
+  assert.deepEqual(inserted.from, { line: 2, ch: 4 });
+  assert.deepEqual(inserted.to, { line: 2, ch: 8 });
+  await page.mouse.move(140, 80);
+  await screenshot("ribbon-template");
+  await page.keyboard.insertText("光子能量");
+  assert.equal((await editorState()).text, inserted.text.replace("公式名称", "光子能量"));
+  await position(5, 0);
+  await page.keyboard.insertText("E=h\\nu");
+  await page.evaluate(() => app.workspace.activeLeaf.view.save());
+  const lessonSource = await readFile(join(vault, lesson), "utf8");
+  assert(lessonSource.includes("### 光子能量\n\n$$\nE=h\\nu\n$$"));
+  assert.equal(await modal.count(), 0);
+  assert.deepEqual(await call("findNotes", { query: "" }), []);
+  pass(
+    "Left-click offered templates, cancellation preserved the document and choosing formula selected only the title for immediate Chinese typing",
+  );
+  await position(0, 0, 2, 4);
+  await ribbon.click();
+  await page.locator(".notice").filter({ hasText: "请选择一行" }).first().waitFor();
+  assert.equal((await editorState()).text, lessonSource);
+  await position(2, 4, 2, 8);
+  const lessonMenu = await ribbonMenu();
+  assert.match(await lessonMenu.innerText(), /同步指定文件夹/);
+  await screenshot("ribbon-menu");
+  await action("指定 Anki 牌组", lessonMenu);
+  await page.locator(".af-file-deck").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".af-file-deck").waitFor({ state: "hidden" });
+  assert.equal((await editorState()).text, lessonSource);
+  pass(
+    "Multi-line selections were protected and the ribbon deck picker could be canceled without changing the note",
+  );
+  const scratch = "课堂/练习.md";
+  await page.evaluate(
+    (path) => app.vault.create(path, "引言\n光子动量\n\n## 下一章\n").then(() => {}),
+    scratch,
+  );
+  await open(scratch);
+  await changePreview(true, 4);
+  assert.equal((await state()).settings.heading, 4);
+  await position(1, 0, 1, 4);
+  await chooseTemplate("公式");
+  const titled = await editorState();
+  assert.equal(titled.focused, true);
+  assert.equal(titled.selected, "光子动量");
+  assert.deepEqual(titled.from, { line: 2, ch: 5 });
+  assert.deepEqual(titled.to, { line: 2, ch: 9 });
+  assert(titled.text.startsWith("引言\n\n#### 光子动量\n\n$$\n\n$$"));
+  await page.keyboard.insertText("光子动量公式");
+  assert.equal((await editorState()).text, titled.text.replace("光子动量", "光子动量公式"));
+  await position(0, 2);
+  await chooseTemplate("公式");
+  const repeated = await editorState();
+  assert.equal(repeated.selected, "公式名称");
+  assert.equal(repeated.focused, true);
+  assert.deepEqual(repeated.from, { line: 2, ch: 5 });
+  assert.equal(repeated.text.match(/^#### /gm)?.length, 2);
+  assert(repeated.text.includes("#### 光子动量公式"));
+  pass(
+    "A fourth-level heading selected exactly the chosen text or placeholder and retained editor focus on repeated insertion",
+  );
+  await page.evaluate(async () => {
+    const view = app.workspace.activeLeaf.view;
+    view.editor.setSelections([
+      { anchor: { line: 0, ch: 0 }, head: { line: 0, ch: 0 } },
+      { anchor: { line: 2, ch: 5 }, head: { line: 2, ch: 5 } },
+    ]);
+    if (view.editor.listSelections().length !== 2) throw Error("Expected two cursors");
+  });
+  await ribbon.click();
+  await page.locator(".notice").filter({ hasText: "请选择一行" }).first().waitFor();
+  assert.equal((await editorState()).text, repeated.text);
+  await page.evaluate(async () => {
+    const leaf = app.workspace.activeLeaf;
+    await leaf.view.save();
+    const current = leaf.getViewState();
+    await leaf.setViewState({ ...current, state: { ...current.state, mode: "preview" } });
+  });
+  await page.waitForFunction(() => app.workspace.activeLeaf.view.getMode() === "preview");
+  await ribbon.click();
+  await page.locator(".notice").filter({ hasText: "切换到编辑模式" }).first().waitFor();
+  assert.equal(await readFile(join(vault, scratch), "utf8"), repeated.text);
+  await action("检查当前文档差异");
+  await waitPreview();
+  assert.equal(await modal.locator(".af-row-error").count(), 2);
+  await close();
+  assert.equal(await readFile(join(vault, scratch), "utf8"), repeated.text);
+  assert.equal((await call("findNotes", { query: "" })).length, 0);
+  pass(
+    "Multiple cursors and reading mode blocked insertion. Right-click preview remained available without writing either unfinished formula",
+  );
+  await page.evaluate(async () => {
+    const leaf = app.workspace.activeLeaf;
+    const current = leaf.getViewState();
+    await leaf.setViewState({ ...current, state: { ...current.state, mode: "source" } });
+  });
+  await changePreview(false, 3);
   await open(file);
+  const sameFolderMenu = await ribbonMenu();
+  assert.equal(await sameFolderMenu.getByText("同步指定文件夹", { exact: true }).count(), 0);
+  assert.equal(await sameFolderMenu.getByText("同步所在文件夹", { exact: true }).count(), 1);
+  await page.keyboard.press("Escape");
+  await sameFolderMenu.waitFor({ state: "hidden" });
+  assert.equal(await source(), original);
+  pass("A right-click opened a single menu without inserting text and merged identical folder targets");
   await review("preview-current", "预览当前文档");
   await screenshot("preview");
   assert.equal(await modal.locator(".af-row-create").count(), 3);
@@ -299,7 +490,7 @@ try {
       15000,
     );
     console.log("Anki renderer", face, rendered);
-    assert.equal(rendered.topic, face === "rich" ? "波动光学" : "光学");
+    assert.equal(rendered.topic, face === "rich" ? "波动光学" : face === "code" ? "Python" : "光学");
     assert.equal(rendered.error, false);
     return rendered;
   };
@@ -526,9 +717,21 @@ try {
   assert.equal((await state()).settings.fileDecks[richFile], special);
   assert.equal(await readFile(join(vault, richFile), "utf8"), richSource);
   await open(richFile);
-  assert((await review("preview-current")).includes("新卡 → " + special));
+  await action("检查当前文档差异");
+  assert((await waitPreview()).includes("新卡 → " + special));
   await close();
-  await page.locator('[aria-label="公式同步 · 当前文档"]').first().click();
+  await action("检查所在文件夹差异");
+  assert.match(await waitPreview(), /库根目录（仅本层）/);
+  await modal.locator(".af-file-list > summary").click();
+  const rootFiles = await modal.locator(".af-file-list > div > div").allInnerTexts();
+  assert(rootFiles.includes(richFile) && rootFiles.every((p) => !p.includes("/")));
+  await close();
+  assert.equal((await call("findNotes", { query: "" })).length, 4);
+  assert.equal(await readFile(join(vault, richFile), "utf8"), richSource);
+  pass(
+    "Ribbon previews honored the current deck and the root-only boundary without editing Markdown or Anki",
+  );
+  await action("同步当前文档");
   await until(
     async () =>
       (await call("findNotes", { query: "" })).length === 5 &&
@@ -561,7 +764,7 @@ try {
   assert.equal(richCard.answer.replace(stockStyle, previousStyle), oldRichCard.answer);
   await json(join(artifacts, "previous-card.json"), oldRichCard);
   pass(
-    "Upgrading 1.1.0 adjusted only list styling after confirmation, preserving Markdown, fields and card ID",
+    "Upgrading 1.1.0 adjusted list and code styling after confirmation, preserving Markdown, fields and card ID",
   );
   assert.equal(richCard.deckName, special);
   assert.equal(richCard.fields.学科.value, "波动光学");
@@ -757,6 +960,324 @@ try {
   assert.equal((await state()).entries[listId].pending, undefined);
   pass(
     "Injected a failed final save, reloaded the plugin, protected the manual Anki edit twice, synced a safe field and resolved the conflict",
+  );
+  await page.evaluate(
+    async ({ peer, exercise, sibling }) => {
+      await app.vault.create(peer, "### 德布罗意波长\n$$\\lambda=h/p$$\n");
+      await app.vault.create(
+        exercise,
+        "### 逸出功\n$$W=h\\nu_0$$\n**推导**\n  \n**笔记**\n%%仅在笔记里保留%%\n",
+      );
+      await app.vault.create(sibling, "### 牛顿第二定律\n$$F=ma$$\n");
+    },
+    { peer, exercise, sibling },
+  );
+  await open(lesson);
+  const beforeFolder = await state();
+  const expectedFiles = [lesson, peer, exercise].sort();
+  await action("检查所在文件夹差异");
+  assert.match(await waitPreview(), /课堂\/近代物理（含子文件夹）/);
+  await modal.locator(".af-file-list > summary").click();
+  assert.deepEqual(await modal.locator(".af-file-list > div > div").allInnerTexts(), expectedFiles);
+  assert.equal(await modal.locator(".af-row-create").count(), 3);
+  await screenshot("folder-preview");
+  await close();
+  assert.equal(await readFile(join(vault, lesson), "utf8"), lessonSource);
+  assert.deepEqual(await state(), beforeFolder);
+  assert.equal((await call("findNotes", { query: "" })).length, 7);
+  await changePreview(false);
+  await action("同步所在文件夹");
+  await waitPreview();
+  await apply();
+  await close();
+  assert.equal((await state()).settings.folder, newFolder);
+  assert.equal(await readFile(join(vault, sibling), "utf8"), "### 牛顿第二定律\n$$F=ma$$\n");
+  for (const path of expectedFiles)
+    assert.equal((await readFile(join(vault, path), "utf8")).match(/<!-- anki-formula:/g)?.length, 1);
+  const afterFolder = await info(await call("findNotes", { query: "" }));
+  assert.equal(afterFolder.length, 10);
+  pass(
+    "The containing folder preview listed the exact three paths. Sync outside the configured folder required review and skipped siblings without changing settings",
+  );
+  const additions = afterFolder.filter((n) =>
+    ["光子能量", "逸出功", "德布罗意波长"].includes(n.fields.展示名.value),
+  );
+  assert.equal(additions.length, 3);
+  for (const n of additions) {
+    assert.equal(n.fields.推导.value, "");
+    assert.equal(n.fields.笔记.value, "");
+    const answer = (await call("cardsInfo", { cards: n.cards }))[0].answer;
+    assert.match(answer, /<main class="af af-back"/);
+    assert.doesNotMatch(answer, /<h3>|<section\b/);
+  }
+  pass(
+    "Anki rendered no section or heading for blank, comment-only and omitted derivation and notes fields",
+  );
+  await review("preview-containing");
+  assert.equal(await modal.locator(".af-row-same").count(), 3);
+  await close();
+  await changeText("**笔记**", "**笔记**\n**推导**过程见教材。");
+  await action("检查当前文档差异");
+  await waitPreview();
+  const updated = modal.locator(".af-row-update");
+  assert.equal(await updated.count(), 1);
+  await updated.locator("summary").first().click();
+  assert.deepEqual(await updated.locator(".af-diff > summary").allInnerTexts(), ["笔记 · 查看两端内容"]);
+  await close();
+  const lessonNote = additions.find((n) => n.fields.展示名.value === "光子能量");
+  const getLesson = async () => (await info([lessonNote.noteId]))[0];
+  assert.equal((await getLesson()).fields.笔记.value, "");
+  await action("同步当前文档");
+  await until(
+    async () =>
+      (await getLesson()).fields.笔记.value.includes("过程见教材") &&
+      !(await page.evaluate(() => app.plugins.plugins["anki-formulas"].busy)),
+    "Ribbon edit did not sync",
+    16000,
+  );
+  assert.equal((await getLesson()).fields.推导.value, "");
+  const lessonAnswer = (await call("cardsInfo", { cards: lessonNote.cards }))[0].answer;
+  assert.match(lessonAnswer, /<h3>笔记<\/h3>/);
+  assert.match(lessonAnswer, /<strong>推导<\/strong>过程见教材/);
+  assert.doesNotMatch(lessonAnswer, /<h3>推导<\/h3>/);
+  await changeText("**笔记**\n**推导**过程见教材。", "**笔记**旧版同行写法");
+  await action("同步当前文档");
+  assert.match(await waitPreview(), /第 \d+ 行「笔记」.*没有冒号/);
+  assert.equal(await modal.locator(".af-row-protected").count(), 1);
+  assert.equal(await modal.locator(".af-apply").count(), 0);
+  await close();
+  assert.equal((await call("cardsInfo", { cards: lessonNote.cards }))[0].answer, lessonAnswer);
+  await changeText("**笔记**旧版同行写法", "**笔记**：**推导**过程见教材。");
+  await action("检查当前文档差异");
+  await waitPreview();
+  assert.equal(await modal.locator(".af-row-same").count(), 1);
+  await close();
+  pass(
+    "Ambiguous old inline syntax blocked a destructive one-click change, identified the line and recovered when given an explicit colon",
+  );
+  await changeText("**推导**过程见教材。", "");
+  await command("sync-containing");
+  await waitPreview();
+  await apply();
+  await close();
+  assert.equal((await getLesson()).fields.笔记.value, "");
+  assert.doesNotMatch((await call("cardsInfo", { cards: lessonNote.cards }))[0].answer, /<section\b/);
+  assert.equal((await call("findNotes", { query: "" })).length, 10);
+  pass(
+    "A sentence starting in bold stayed in notes through diff and sync. Clearing that text hid its entire section on the same Anki card",
+  );
+  await action("检查所在文件夹差异");
+  await waitPreview();
+  const snapshot = await state();
+  await page.evaluate(async () => {
+    await app.vault.create("课堂/近代物理/新文档.md", "### 另一个章节\n$$a=b$$\n");
+  });
+  await modal.locator(".af-apply").click();
+  await page.locator(".notice").filter({ hasText: "文件夹清单已变化" }).first().waitFor();
+  assert.deepEqual(await state(), snapshot);
+  assert.equal((await call("findNotes", { query: "" })).length, 10);
+  pass(
+    "Adding a file between folder preview and approval invalidated the snapshot without committing any new writes",
+  );
+  // Use the same ribbon and real editor for all three types, then inspect
+  // actual Anki notes, rendered answers and the update of one example.
+  const pyPath = "编程/python.md",
+    matPath = "编程/MATLAB.md";
+  await page.evaluate(
+    async ([py, mat]) => {
+      await app.vault.createFolder("编程");
+      await app.vault.create(py, "");
+      await app.vault.create(mat, "");
+    },
+    [pyPath, matPath],
+  );
+  await open(pyPath);
+  await position(0, 0);
+  await chooseTemplate("代码");
+  const pyTemplate = await editorState();
+  assert.equal(pyTemplate.selected, "函数或命令名称");
+  assert.equal(pyTemplate.focused, true);
+  assert.match(pyTemplate.text, /\*\*示例\*\*\n\n```python\n\n```/);
+  assert.doesNotMatch(pyTemplate.text, /推导|\$\$/);
+  await page.keyboard.insertText("enumerate");
+  await page.evaluate(() => app.workspace.activeLeaf.view.save());
+  await action("检查当前文档差异");
+  assert.match(await waitPreview(), /请填写用法或示例/);
+  assert.equal(await modal.locator(".af-apply").count(), 0);
+  await close();
+  const pythonSource = await readFile("examples/python.md", "utf8");
+  const [codeSource] = pythonSource.split("\n### 迭代器");
+  await setEditor(codeSource);
+  await position(codeSource.split("\n").length - 1, 0);
+  await chooseTemplate("知识点");
+  const conceptTemplate = await editorState();
+  assert.equal(conceptTemplate.selected, "知识点名称");
+  assert.equal(conceptTemplate.focused, true);
+  assert.match(conceptTemplate.text, /\*\*要点\*\*[\s\S]*\*\*说明\*\*/);
+  await page.keyboard.insertText("迭代器和列表有什么区别？");
+  assert((await editorState()).text.includes("### 迭代器和列表有什么区别？"));
+  await setEditor(
+    pythonSource +
+      "\n\n" +
+      pyTemplate.text
+        .replace("函数或命令名称", "len")
+        .replace("**用法**：", "**用法**：`len(items)` 返回元素数。"),
+  );
+  await action("同步当前文档");
+  assert.match(await waitPreview(), /首次创建.*代码.*知识点/);
+  assert.equal(await modal.locator(".af-row-create").count(), 3);
+  assert(!(await call("modelNames")).includes("代码 · Obsidian v1"));
+  await modal.locator(".af-row-create > summary").first().click();
+  assert.match(await modal.innerText(), /示例/);
+  assert.doesNotMatch(await modal.innerText(), /推导/);
+  await screenshot("code-preview");
+  await apply();
+  await close();
+  pass(
+    "The template picker inserted python fences and knowledge sections, focused both titles, rejected a blank card and previewed before creating two new models",
+  );
+  await open(matPath);
+  await position(0, 0);
+  await chooseTemplate("代码");
+  const matTemplate = await editorState();
+  assert.match(matTemplate.text, /```matlab\n\n```/);
+  assert.equal(matTemplate.selected, "函数或命令名称");
+  await page.keyboard.insertText("mean");
+  await setEditor(await readFile("examples/MATLAB.md", "utf8"));
+  await action("同步所在文件夹");
+  await waitPreview();
+  assert.equal(await modal.locator(".af-row-create").count(), 2);
+  assert.equal(await modal.locator(".af-row-same").count(), 3);
+  await apply();
+  await close();
+  const mixed = await info(await call("findNotes", { query: "" }));
+  assert.equal(mixed.length, 15);
+  const named = (title) => mixed.find((n) => n.fields.展示名.value === title);
+  const answerFor = async (n) => (await call("cardsInfo", { cards: n.cards }))[0];
+  const pyNote = named("enumerate");
+  const matNote = named("mean");
+  const kNote = named("迭代器和列表有什么区别？");
+  const pyCard = await answerFor(pyNote),
+    matCard = await answerFor(matNote),
+    kCard = await answerFor(kNote);
+  for (const [n, c, topic] of [
+    [pyNote, pyCard, "python"],
+    [matNote, matCard, "MATLAB"],
+  ]) {
+    assert.equal(n.modelName, "代码 · Obsidian v1");
+    assert.equal(c.deckName, "数理::" + topic);
+    assert.equal(n.cards.length, 1);
+    assert(!("推导" in n.fields));
+    assert.match(c.answer, /<h3>示例<\/h3>/);
+    assert.match(n.fields.示例.value, /hljs-comment/);
+    assert.match(n.fields.示例.value, /hljs-number/);
+    assert.match(n.fields.示例.value, /hljs-built_in/);
+    assert.doesNotMatch(c.answer, /<h3>推导|<script/);
+  }
+  assert.equal(named("len").fields.示例.value, "");
+  assert.doesNotMatch((await answerFor(named("len"))).answer, /<h3>示例|<pre>|<h3>笔记/);
+  assert.equal(kNote.modelName, "知识点 · Obsidian v1");
+  assert.match(kCard.answer, /<h3>要点<\/h3>/);
+  assert.match(kCard.answer, /<h3>说明<\/h3>/);
+  assert.doesNotMatch(kCard.answer, /<h3>推导|<h3>笔记/);
+  assert.equal(named("算术平均值").modelName, name);
+  await json(join(artifacts, "templates.json"), { python: pyCard, matlab: matCard, concept: kCard });
+  pass(
+    "MATLAB and Python received distinct syntax tokens, blank code stayed hidden and five mixed cards shared their file decks with the correct native Anki fields",
+  );
+  await action("检查所在文件夹差异");
+  await waitPreview();
+  assert.equal(await modal.locator(".af-row-same").count(), 5);
+  await close();
+  await changeText("每一列的均值", "按列计算");
+  await changeText("沿第一维", "沿第一个维度");
+  await call("updateNoteFields", { note: { id: matNote.noteId, fields: { 示例: "<pre>手工示例</pre>" } } });
+  for (let i = 0; i < 2; i++) {
+    await action("同步当前文档");
+    assert.match(await waitPreview(), /跳过 · 示例/);
+    assert.doesNotMatch(await modal.innerText(), /跳过 · 推导/);
+    if (!i) assert.match(await modal.innerText(), /安全更新 · 用法/);
+    await apply();
+    await close();
+    const same = (await info([matNote.noteId]))[0];
+    assert.equal(same.fields.示例.value, "<pre>手工示例</pre>");
+    assert.match(same.fields.用法.value, /第一个维度/);
+    assert.deepEqual(same.cards, matNote.cards);
+  }
+  assert.equal((await call("findNotes", { query: "" })).length, 15);
+  pass(
+    "Re-running a mixed folder kept all five IDs. An Anki conflict in 示例 survived two syncs while 用法 updated independently",
+  );
+  const privateProse = "原有正文不应进入卡片。";
+  const detached = "课堂/Python.md";
+  await page.evaluate(
+    async ([path, body]) => {
+      await app.vault.create(path, body);
+    },
+    [detached, privateProse],
+  );
+  await open(detached);
+  await position(0, 0);
+  await chooseTemplate("代码");
+  await page.keyboard.insertText("输出字符串");
+  const literalCode = "print('[sound:clip.mp3]', 7)  # 仅为文字";
+  await changeText("```python\n\n```", "```python\n" + literalCode + "\n```");
+  assert((await editorState()).text.endsWith("<!-- anki-end -->\n\n" + privateProse));
+  await action("检查当前文档差异");
+  await waitPreview();
+  assert.equal(await modal.locator(".af-row-create").count(), 1);
+  await apply();
+  await close();
+  const isolatedNote = (await info(await call("findNotes", { query: "" }))).find(
+    (n) => n.fields.展示名.value === "输出字符串",
+  );
+  assert.equal(isolatedNote.fields.笔记.value, "");
+  assert.equal(isolatedNote.fields.用法.value, "");
+  assert(!JSON.stringify(isolatedNote).includes(privateProse));
+  assert((await readFile(join(vault, detached), "utf8")).endsWith(privateProse));
+  const syntaxDeck = "隔离验收::展示代码";
+  await call("createDeck", { deck: syntaxDeck });
+  await call("changeDeck", { cards: isolatedNote.cards, deck: syntaxDeck });
+  assert(await call("guiDeckReview", { name: syntaxDeck }));
+  await until(() => call("guiCurrentCard"));
+  assert(await call("guiShowAnswer"));
+  const codeBack = await inspect("code");
+  assert.equal(codeBack.sections, 1);
+  assert.equal(codeBack.literal.trim(), literalCode);
+  assert.equal(codeBack.playback, false);
+  assert(new Set(codeBack.syntax.map((token) => token.color)).size >= 4);
+  await json(join(artifacts, "code-review.json"), codeBack);
+  await call("guiDeckBrowser");
+  pass(
+    "Anki desktop displayed an example-only card in four syntax colors, kept sound syntax literal and excluded the original prose following the cursor",
+  );
+  const linkedText = (await editorState()).text;
+  const exampleLine = linkedText.split("\n").findIndex((s) => s === "**示例**");
+  assert(exampleLine > 1);
+  const draft = privateProse + "\n\n## 其他章节\n~~~python\nx=42";
+  await changeText(privateProse, draft);
+  await position(exampleLine - 1, 0);
+  await chooseTemplate("知识点");
+  await page
+    .locator(".notice")
+    .filter({ hasText: /未插入模板。第 \d+ 行的代码块缺少结束符/ })
+    .first()
+    .waitFor();
+  assert.equal((await editorState()).text, linkedText.replace(privateProse, draft));
+  await changeText(draft, privateProse);
+  pass(
+    "An unfinished code fence in a different section did not bypass insertion protection for linked cards",
+  );
+  await position(exampleLine - 1, 0);
+  await chooseTemplate("知识点");
+  await page.locator(".notice").filter({ hasText: "截断已同步的卡片" }).first().waitFor();
+  assert.equal((await editorState()).text, linkedText);
+  await position(0, 0);
+  await chooseTemplate("公式");
+  assert((await editorState()).text.endsWith(linkedText));
+  assert.equal((await editorState()).selected, "公式名称");
+  pass(
+    "Inserting inside an existing linked card was blocked without modifying it, while insertion before its title remained available",
   );
   assert.deepEqual(rendererErrors, []);
   const pluginSha256 = createHash("sha256")

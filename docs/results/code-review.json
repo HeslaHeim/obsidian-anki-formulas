@@ -1,0 +1,41 @@
+{
+  "accent": false,
+  "blue": true,
+  "bodySize": 18,
+  "callouts": 0,
+  "code": true,
+  "equations": 0,
+  "error": false,
+  "folds": [],
+  "images": [],
+  "lists": [],
+  "literal": "print('[sound:clip.mp3]', 7)  # 仅为文字\n",
+  "mark": false,
+  "nested": [],
+  "playback": false,
+  "search": "https://www.google.com/search?q=%E8%BE%93%E5%87%BA%E5%AD%97%E7%AC%A6%E4%B8%B2",
+  "sectionSize": 19.08,
+  "sections": 1,
+  "strike": false,
+  "syntax": [
+    {
+      "color": "rgb(143, 198, 255)",
+      "label": "hljs-built_in"
+    },
+    {
+      "color": "rgb(147, 221, 178)",
+      "label": "hljs-string"
+    },
+    {
+      "color": "rgb(255, 193, 132)",
+      "label": "hljs-number"
+    },
+    {
+      "color": "rgb(161, 177, 191)",
+      "label": "hljs-comment"
+    }
+  ],
+  "title": "输出字符串",
+  "titleSize": 21.24,
+  "topic": "Python"
+}

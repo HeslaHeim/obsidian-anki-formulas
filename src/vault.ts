@@ -3,6 +3,7 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { State } from "./types";
 import type { Workspace } from "./sync";
+import { selectScope, type SyncTarget } from "./scope";
 
 function inside(root: string, path: string): boolean {
   const rel = relative(root, path);
@@ -25,23 +26,11 @@ export function folderPath(app: App, value: string): string {
   return folder.path;
 }
 
-export function scopeFor(app: App, state: State, folder: boolean) {
-  const directory = state.settings.folder;
-  const paths = directory
-    ? app.vault
-        .getMarkdownFiles()
-        .map((f) => f.path)
-        .filter((path) => path.startsWith(directory + "/"))
-        .sort()
-    : [];
-  if (folder) {
-    if (!directory) throw new Error("请先在插件设置中选择公式文件夹。");
-    if (!paths.length) throw new Error("指定文件夹不存在或没有 Markdown 文件，请检查设置。");
-    return { scope: paths, guards: [] };
-  }
-  const active = app.workspace.getActiveFile();
-  if (!active || active.extension !== "md") throw new Error("请先打开要同步的 Markdown 文档。");
-  return { scope: [active.path], guards: paths.filter((p) => p !== active.path) };
+export function scopeFor(app: App, state: State, target: SyncTarget) {
+  const active = app.workspace.getActiveViewOfType(MarkdownView)?.file?.path;
+  const configured = state.settings.folder;
+  const paths = target === "current" && !configured ? [] : app.vault.getMarkdownFiles().map((f) => f.path);
+  return selectScope(target, active, configured, paths);
 }
 
 export function workspace(app: App, save: (state: State) => Promise<void>): Workspace {

@@ -1,5 +1,6 @@
 import { request } from "node:http";
-import { back, css, front, modelParams } from "./card";
+import { back, css, front, modelFor } from "./card";
+import { ankiFields, fieldName, formats, kinds, type CardKind } from "./kinds";
 import {
   FIELDS,
   MODEL,
@@ -103,6 +104,7 @@ export function loopback(port: number, key = "", timeout = 18000): Call {
 
 interface Reference {
   id: string;
+  kind: CardKind;
   noteId?: number;
   cardId?: number;
 }
@@ -114,6 +116,7 @@ interface Info {
 }
 
 export interface Remote {
+  kind: CardKind;
   noteId: number;
   cardId: number;
   values: Values;
@@ -125,12 +128,13 @@ const oldBack = "7c1fd7955afc694f0407fd78c092282ca76f9f5d75094018379c355b02183fd
 const oldStyles = new Set([
   "5df93a803e57cff9350a44f99b3656a4eb519cba4a544e01ded4e5ba3c962fff", // 1.0.x
   "eade0d95c8443d079439091be9726580dbef78e99310b5f4b2fb55c2e5c79baa", // 1.1.0
+  "a66183550976fe9c360e9652bb6959fb43c901dcff230ffe4608f3173274b510", // 1.1.1 and 1.1.2
 ]);
 
 export class Anki {
   appearance: Appearance = "new";
   private decks = new Set<string>();
-  private modelExists = false;
+  private models = new Set<CardKind>();
   private verifiedMedia = new Set<string>();
   private binding?: Binding;
   constructor(private call: Call) {}
@@ -164,16 +168,16 @@ export class Anki {
     return this.call<T>(action, params);
   }
 
-  async inspect(expected?: Binding): Promise<Binding> {
+  async inspect(expected?: Binding, targets: readonly CardKind[] = ["formula"]): Promise<Binding> {
     this.verifiedMedia.clear();
     const version = await this.call<number>("version");
     if (!Number.isInteger(version) || version < 6) throw new Error("请使用支持 v6 的 AnkiConnect。");
     this.binding = await this.identify(expected);
     const models = await this.call<string[]>("modelNames");
     if (!Array.isArray(models)) throw new Error("无法读取笔记类型列表。");
-    this.modelExists = models.includes(MODEL);
+    this.models = new Set(kinds.filter((kind) => models.includes(formats[kind].model)));
     this.appearance = "new";
-    if (this.modelExists) await this.checkModel();
+    for (const kind of new Set(targets)) if (this.models.has(kind)) await this.checkModel(kind);
     this.decks = new Set(await this.readDecks());
     return this.binding;
   }
@@ -196,8 +200,8 @@ export class Anki {
     };
   }
 
-  private async checkModel() {
-    const params = { modelName: MODEL };
+  private async checkModel(kind: CardKind = "formula") {
+    const params = { modelName: formats[kind].model };
     const fields = await this.call<string[]>("modelFieldNames", params);
     const templates = await this.call<Record<string, { Front: string; Back: string }>>(
       "modelTemplates",
@@ -206,12 +210,13 @@ export class Anki {
     if (
       !Array.isArray(fields) ||
       fields[0] !== FIELDS[0] ||
-      FIELDS.some((name) => !fields.includes(name)) ||
+      FIELDS.some((name) => !fields.includes(fieldName(kind, name))) ||
       !templates ||
       Object.keys(templates).length !== 1
     ) {
-      throw new Error(`“${MODEL}”的字段或卡片数量不兼容。未覆盖已有模板，请先核对笔记类型。`);
+      throw new Error(`“${params.modelName}”的字段或卡片数量不兼容。未覆盖已有模板，请先核对笔记类型。`);
     }
+    if (kind !== "formula") return;
     const template = templates["公式"];
     this.appearance = "custom";
     if (
@@ -250,11 +255,15 @@ export class Anki {
     if (pending.needsBack || pending.needsCss) throw new Error("卡片外观尚未完成更新。请重新预览后重试。");
   }
 
-  async prepare(deck: string) {
-    if (!this.modelExists) {
-      await this.write("createModel", modelParams);
-      await this.checkModel();
-      this.modelExists = true;
+  hasModel(kind: CardKind) {
+    return this.models.has(kind);
+  }
+
+  async prepare(deck: string, kind: CardKind) {
+    if (!this.models.has(kind)) {
+      await this.write("createModel", modelFor(kind));
+      await this.checkModel(kind);
+      this.models.add(kind);
     }
     if (!this.decks.has(deck)) {
       await this.write("createDeck", { deck });
@@ -262,24 +271,26 @@ export class Anki {
     }
   }
 
-  async lookup(id: string, noteId?: number, cardId?: number): Promise<Remote | undefined> {
-    const item = (await this.lookupMany([{ id, noteId, cardId }])).get(id);
+  async lookup(id: string, kind: CardKind, noteId?: number, cardId?: number): Promise<Remote | undefined> {
+    const item = (await this.lookupMany([{ id, kind, noteId, cardId }])).get(id);
     if (item instanceof Error) throw item;
     return item;
   }
 
-  // The search stays inside this plugin's note type and requested UUIDs. A single
-  // query checks for duplicates across decks, including notes the user moved.
+  // Include all installed plugin models, even for a single-type sync. A UUID
+  // reused in another template must never become a second card.
   async lookupMany(refs: Reference[]): Promise<Map<string, Remote | Error>> {
     const result = new Map<string, Remote | Error>();
-    if (!this.modelExists) return result;
+    if (!this.models.size) return result;
+    const names = [...this.models].map((kind) => `"note:${formats[kind].model}"`);
+    const filter = names.length === 1 ? names[0]! : `(${names.join(" or ")})`;
     for (let start = 0; start < refs.length; start += 40) {
       const group = refs.slice(start, start + 40);
       const terms = group.map((ref) => {
         if (!UUID.test(ref.id)) throw new Error("无效的公式 ID。");
         return `"FormulaID:${ref.id}"`;
       });
-      const query = `"note:${MODEL}" ` + (terms.length === 1 ? terms[0] : "(" + terms.join(" or ") + ")");
+      const query = filter + " " + (terms.length === 1 ? terms[0] : "(" + terms.join(" or ") + ")");
       const found = await this.call<number[]>("findNotes", { query });
       if (!Array.isArray(found) || found.some((n) => !Number.isSafeInteger(n)))
         throw new Error("无法校验 Anki 公式 ID。");
@@ -321,7 +332,11 @@ export class Anki {
   }
 
   private validate(row: Info, ref: Reference): Remote {
-    if (row.modelName !== MODEL || row.fields?.FormulaID?.value !== ref.id) {
+    if (row.modelName !== formats[ref.kind].model)
+      throw new Error(
+        `此 ID 关联「${row.modelName}」，与当前${formats[ref.kind].name}模板不符。请恢复原字段标记，原卡已保留。`,
+      );
+    if (row.fields?.FormulaID?.value !== ref.id) {
       throw new Error("笔记类型或 FormulaID 与本地记录不符，已停止更新该条。");
     }
     if (
@@ -333,11 +348,12 @@ export class Anki {
       throw new Error("原卡片已删除、替换或数量异常，不重建卡片。");
     const values = {} as Values;
     for (const field of SYNCED) {
-      const value = row.fields[field]?.value;
-      if (typeof value !== "string") throw new Error(`Anki 缺少字段“${field}”。`);
+      const name = fieldName(ref.kind, field);
+      const value = row.fields[name]?.value;
+      if (typeof value !== "string") throw new Error(`Anki 缺少字段“${name}”。`);
       values[field] = value;
     }
-    return { noteId: row.noteId, cardId: row.cards[0]!, values };
+    return { kind: ref.kind, noteId: row.noteId, cardId: row.cards[0]!, values };
   }
 
   async mediaNames(): Promise<Set<string> | undefined> {
@@ -379,12 +395,12 @@ export class Anki {
     return storedCount;
   }
 
-  async add(id: string, values: Values, deck: string) {
+  async add(id: string, values: Values, deck: string, kind: CardKind) {
     const noteId = await this.write<number>("addNote", {
       note: {
         deckName: deck,
-        modelName: MODEL,
-        fields: { FormulaID: id, ...values },
+        modelName: formats[kind].model,
+        fields: { FormulaID: id, ...ankiFields(kind, values) },
         tags: [deck.replace(/\s+/g, "_")],
         options: { allowDuplicate: false },
       },
@@ -400,13 +416,15 @@ export class Anki {
     await this.verifyWriteTarget();
     let fields: Partial<Values>;
     try {
-      const latest = await this.lookup(id, expected.noteId, expected.cardId);
+      const latest = await this.lookup(id, expected.kind, expected.noteId, expected.cardId);
       if (!latest) throw new Error("写入前找不到原卡，不会重建。");
       fields = select(latest);
     } catch (e) {
       throw new NotSent(errorText(e));
     }
     if (Object.keys(fields).length)
-      await this.call("updateNoteFields", { note: { id: expected.noteId, fields } });
+      await this.call("updateNoteFields", {
+        note: { id: expected.noteId, fields: ankiFields(expected.kind, fields) },
+      });
   }
 }

@@ -8,7 +8,7 @@ export const path = "公式/光学.md";
 export const fragment = "### 折射定律\n\n$$x=1$$\n\n**推导**\n变化前\n\n**笔记**\n附注\n";
 type Note = {
   id: number;
-  fields: Values & { FormulaID: string };
+  fields: Values & { FormulaID: string } & Record<string, string>;
   deckName: string;
   tags: string[];
   modelName: string;
@@ -25,6 +25,7 @@ export class Lab implements Workspace {
   notes = new Map<number, Note>();
   profile = "Test";
   models: string[] = [];
+  extraModels = new Map<string, typeof modelParams>();
   fields: string[] = [...FIELDS];
   template = { ...modelParams.cardTemplates[0]! };
   css = modelParams.css;
@@ -80,15 +81,20 @@ export class Lab implements Workspace {
       case "deckNames":
         return [...this.decks];
       case "modelFieldNames":
-        return this.fields;
+        return this.extraModels.get(p.modelName)?.inOrderFields ?? this.fields;
       case "modelTemplates":
+        if (this.extraModels.has(p.modelName)) {
+          const template = this.extraModels.get(p.modelName)!.cardTemplates[0]!;
+          return { [template.Name]: template };
+        }
         return { 公式: { ...this.template } };
       case "modelStyling":
         return { css: this.css };
       case "findNotes": {
-        assert.match(p.query, /"note:数理公式 · Obsidian v1" \(?"FormulaID:[a-f0-9-]{36}"/);
+        assert.match(p.query, /"note:(?:数理公式|知识点|代码) · Obsidian v1"/);
+        assert.match(p.query, /"FormulaID:[a-f0-9-]{36}"/);
         return Array.from(this.notes.values())
-          .filter((n) => p.query.includes(n.fields.FormulaID) && n.modelName === MODEL)
+          .filter((n) => p.query.includes(n.fields.FormulaID) && p.query.includes(`"note:${n.modelName}"`))
           .map((n) => n.id);
       }
       case "notesInfo":
@@ -123,6 +129,7 @@ export class Lab implements Workspace {
         return null;
       case "createModel":
         this.models.push(p.modelName);
+        if (p.modelName !== MODEL) this.extraModels.set(p.modelName, structuredClone(p));
         return 2000;
       case "createDeck":
         this.decks.push(p.deck);
@@ -136,7 +143,10 @@ export class Lab implements Workspace {
         const id = 1000 + ++this.count;
         if (this.failAdd.has(this.count)) throw new Rejected("rejected");
         assert.equal(p.note.options.allowDuplicate, false);
-        assert.deepEqual(Object.keys(p.note.fields), FIELDS);
+        assert.deepEqual(
+          Object.keys(p.note.fields),
+          this.extraModels.get(p.note.modelName)?.inOrderFields ?? FIELDS,
+        );
         const note = { ...structuredClone(p.note), id, cards: [id + 900], reviews: 0 };
         this.notes.set(id, note);
         if (this.loseReceipt) throw new Error("connection lost");

@@ -47,6 +47,10 @@ const paths = [
   ".gitignore",
   ".gitattributes",
   "templates/公式块.md",
+  "templates/知识点块.md",
+  "templates/代码块.md",
+  "examples/python.md",
+  "examples/MATLAB.md",
   "examples/光学.md",
   "examples/波动光学.md",
   "examples/折射示意.png",
@@ -54,6 +58,8 @@ const paths = [
   "test-vault/公式/光学.md",
   "test-vault/公式/折射示意.png",
   "test-vault/模板/公式块.md",
+  "test-vault/模板/知识点块.md",
+  "test-vault/模板/代码块.md",
 ];
 for (const folder of ["src", "scripts", "tests", "docs", "docs/images", "docs/results"]) {
   const entries = await readdir(folder, { withFileTypes: true });
@@ -62,13 +68,7 @@ for (const folder of ["src", "scripts", "tests", "docs", "docs/images", "docs/re
       paths.push(folder + "/" + entry.name);
 }
 for (const path of paths.sort()) full[name + "/" + path] = await readFile(path);
-for (const file of [
-  "examples/光学.md",
-  "examples/波动光学.md",
-  "test-vault/公式/光学.md",
-  "templates/公式块.md",
-  "test-vault/模板/公式块.md",
-]) {
+for (const file of paths.filter((path) => /^(examples|templates|test-vault)\/.*\.md$/.test(path))) {
   assert(
     !full[name + "/" + file].toString().includes("<!-- anki-formula:"),
     "Remove test IDs before packaging",

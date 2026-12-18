@@ -1,4 +1,5 @@
 import { FIELDS, MODEL } from "./types";
+import { formats, fieldName, type CardKind } from "./kinds";
 
 const subject = '<span class="af-topic">{{学科}}</span>';
 const search = `{{#搜索链接}}<a class="af-search" href="{{搜索链接}}" aria-label="搜索公式" title="搜索公式">
@@ -89,6 +90,17 @@ export const css = `.card {
 .af pre { background:var(--af-code); border:1px solid var(--af-line); border-radius:10px;
   padding:.7em .9em; text-align:left; box-sizing:border-box; tab-size:4; line-height:1.55; }
 .af pre code { background:none; padding:0; white-space:pre; overflow-wrap:normal; }
+.af pre { --af-keyword:#8531a1; --af-string:#056b46; --af-number:#a64a0b;
+  --af-comment:#576c78; --af-symbol:#185eab; --af-type:#96425b; }
+.nightMode .af pre, .night_mode .af pre { --af-keyword:#d3a6ff; --af-string:#93ddb2;
+  --af-number:#ffc184; --af-comment:#a1b1bf; --af-symbol:#8fc6ff; --af-type:#ffa4b8; }
+.af pre :is(.hljs-keyword,.hljs-selector-tag,.hljs-meta,.hljs-operator) { color:var(--af-keyword); }
+.af pre :is(.hljs-string,.hljs-regexp,.hljs-addition,.hljs-template-variable) { color:var(--af-string); }
+.af pre :is(.hljs-number,.hljs-literal,.hljs-symbol,.hljs-bullet) { color:var(--af-number); }
+.af pre :is(.hljs-comment,.hljs-quote,.hljs-doctag) { color:var(--af-comment); }
+.af pre :is(.hljs-title,.hljs-built_in,.hljs-name,.hljs-section,.hljs-selector-id) { color:var(--af-symbol); }
+.af pre :is(.hljs-type,.hljs-attr,.hljs-attribute,.hljs-property,.hljs-deletion,
+  .hljs-variable,.hljs-selector-class,.hljs-tag) { color:var(--af-type); }
 .af mark { background:var(--af-mark); color:var(--af-fg); border-radius:3px; padding:0 .08em; }
 .af s { text-decoration-thickness:.09em; }
 .af .af-callout { text-align:left; border-radius:10px; padding:.55em .85em; margin:.6em 0; }
@@ -133,3 +145,38 @@ export const modelParams = {
   isCloze: false,
   cardTemplates: [{ Name: "公式", Front: front, Back: back }],
 };
+
+// Dedicated field names keep the Anki editor and the card in sync without
+// rewriting any existing formula template or adding client-side scripts.
+export function modelFor(kind: CardKind) {
+  if (kind === "formula") return modelParams;
+  const { name, model, primary, secondary } = formats[kind];
+  const header = search.replaceAll("搜索公式", "搜索标题");
+  const question = front.replace(search, header);
+  const section = (field: string, cls: string) =>
+    `{{#${field}}}<section class="${cls}"><h3>${field}</h3><div class="af-text">{{${field}}}</div></section>{{/${field}}}`;
+  const answer = `<main class="af af-back af-${kind}" lang="zh-CN">
+  <header>${subject}${header}</header>
+  <h2>{{展示名}}</h2>
+  ${section(primary, "af-primary")}
+  ${section(secondary, "af-secondary")}
+  ${section("笔记", "af-note")}
+</main>`;
+  return {
+    modelName: model,
+    inOrderFields: FIELDS.map((field) => fieldName(kind, field)),
+    isCloze: false,
+    css:
+      css +
+      `
+.af .af-primary { margin-top:0; text-align:left; border:1px solid var(--af-edge);
+  border-radius:14px; background:var(--af-plate); padding:.8em 1em; }
+.af .af-primary .af-text { color:var(--af-fg); }
+.af .af-primary + section { border:0; padding:0; margin-top:1.1em; }
+.af h1 code, .af h2 code { background:none; color:inherit; padding:0; }
+.af-code .af-secondary .af-text > pre:first-child { margin-top:.35em; }
+.af :is(.af-primary,.af-secondary) pre { max-width:100%; overflow-x:auto; }
+.af-code .af-primary p > code:only-child { overflow-wrap:anywhere; }`,
+    cardTemplates: [{ Name: name, Front: question, Back: answer }],
+  };
+}

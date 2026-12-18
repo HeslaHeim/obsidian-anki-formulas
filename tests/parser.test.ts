@@ -25,7 +25,8 @@ test("library example produces three notes and treats chapters as structure", as
 
 test("insertion snippet and template are reusable and never carry an identity", async () => {
   const snippet = await readFile("templates/公式块.md", "utf8");
-  assert.equal(snippet.trim(), template(defaults.heading).trim());
+  for (const example of [snippet, await readFile("test-vault/模板/公式块.md", "utf8")])
+    assert.equal(example.replaceAll("\r\n", "\n"), template(defaults.heading));
   assert.equal(parseDocument(snippet + "\n\n" + snippet).ids.length, 0);
   assert(parseDocument(snippet).blocks[0]?.problem);
   for (let i = 2; i <= 5; i++) {

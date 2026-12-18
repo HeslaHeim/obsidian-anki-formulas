@@ -13,6 +13,22 @@
   margin: 0 0 14px;
   overflow-wrap: anywhere;
 }
+.af-review .af-file-list {
+  font-size: var(--font-ui-small);
+  margin: -4px 0 10px;
+}
+.af-review .af-file-list > summary {
+  cursor: pointer;
+  color: var(--text-accent);
+}
+.af-review .af-file-list > div {
+  max-height: min(8em, 16vh);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  padding: 4px 12px;
+  line-height: 1.6;
+}
 .af-review .af-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));

@@ -1,11 +1,14 @@
 import { Modal, Notice, setIcon, type App } from "obsidian";
 import { confirmSource, totals, type Plan, type Row } from "./sync";
 import { CONTENT } from "./types";
+import { formats, fieldName } from "./kinds";
 
 const labels = { create: "新增", update: "更新", same: "一致", protected: "已保护", error: "错误" };
 
 function details(container: HTMLElement, row: Row, onChoice?: () => void) {
   const { update, keep, conflict } = row.merge;
+  const kind = row.block?.kind ?? "formula";
+  const name = (field: string) => fieldName(kind, field);
   const hasDiff = update.length || keep.length || conflict.length;
   const card = container.createEl("details", { cls: `af-row af-row-${row.status}` });
   const head = card.createEl("summary");
@@ -13,7 +16,10 @@ function details(container: HTMLElement, row: Row, onChoice?: () => void) {
   head.createSpan({ cls: "af-operation", text: label });
   const title = head.createDiv({ cls: "af-row-title" });
   title.createEl("strong", { text: row.title });
-  title.createEl("small", { text: row.path + (row.line ? ` · 第 ${row.line} 行` : "") });
+  title.createEl("small", {
+    text:
+      (row.block ? formats[kind].name + " · " : "") + row.path + (row.line ? ` · 第 ${row.line} 行` : ""),
+  });
   if (conflict.length) head.createSpan({ cls: "af-conflict", text: `${conflict.length} 处冲突` });
   else if (keep.length) head.createSpan({ cls: "af-kept", text: "保留手改" });
   const body = card.createDiv({ cls: "af-row-body" });
@@ -40,21 +46,21 @@ function details(container: HTMLElement, row: Row, onChoice?: () => void) {
     body.createEl("p", { text: `牌组 · ${row.local.deck}　标签 · ${row.local.deck.replace(/\s+/g, "_")}` });
     for (const key of CONTENT.slice(1)) {
       const content = row.block.text[key];
-      if (content) {
-        body.createEl("small", { text: key });
+      if (content && row.local.values[key]) {
+        body.createEl("small", { text: name(key) });
         body.createEl("pre", { text: content });
       }
     }
   }
   if (update.length && row.status !== "protected")
-    body.createEl("p", { text: "安全更新 · " + update.join("、") });
-  if (keep.length) body.createEl("p", { text: "保留 Anki · " + keep.join("、") });
+    body.createEl("p", { text: "安全更新 · " + update.map(name).join("、") });
+  if (keep.length) body.createEl("p", { text: "保留 Anki · " + keep.map(name).join("、") });
   if (conflict.length)
-    body.createEl("p", { cls: "af-conflict", text: "两端不一致，跳过 · " + conflict.join("、") });
+    body.createEl("p", { cls: "af-conflict", text: "两端不一致，跳过 · " + conflict.map(name).join("、") });
   if (row.id && (row.block?.id || row.done)) body.createEl("small", { text: "FormulaID · " + row.id });
   for (const field of [...conflict, ...keep, ...update]) {
     const item = body.createEl("details", { cls: "af-diff" });
-    item.createEl("summary", { text: field + " · 查看两端内容" });
+    item.createEl("summary", { text: name(field) + " · 查看两端内容" });
     if (row.block && field in row.block.text) {
       item.createEl("small", { text: "Obsidian 原文" });
       item.createEl("pre", { text: row.block.text[field as keyof typeof row.block.text] || "（空）" });
@@ -91,7 +97,7 @@ export class Review extends Modal {
   constructor(
     app: App,
     private plan: Plan,
-    private folder: boolean,
+    private folderLabel: string | undefined,
     private first: boolean,
   ) {
     super(app);
@@ -121,13 +127,19 @@ export class Review extends Modal {
     el.createDiv({
       cls: "af-target",
       text: [
-        this.folder ? `文件夹 · ${counts.files} 个文档` : plan.scope[0],
+        this.folderLabel ? `${this.folderLabel} · ${counts.files} 个文档` : plan.scope[0],
         plan.binding ? `本机 Anki · ${plan.binding.profile}` : "",
         decks.size === 1 ? `新卡 → ${[...decks][0]}` : decks.size ? `新卡 → ${decks.size} 个牌组` : "",
       ]
         .filter(Boolean)
         .join("　/　"),
     });
+    if (this.folderLabel) {
+      const files = el.createEl("details", { cls: "af-file-list" });
+      files.createEl("summary", { text: "查看文档清单" });
+      const paths = files.createDiv();
+      for (const path of plan.scope) paths.createDiv({ text: path });
+    }
     const stats = el.createDiv({ cls: "af-stats" });
     for (const [name, value] of [
       ["新增", counts.create],
@@ -144,22 +156,27 @@ export class Review extends Modal {
       stat.createEl("small", { text: name });
     }
     if (!plan.rows.length) {
-      el.createEl("p", { text: "未识别到公式。请在二至五级标题下写一段 $$…$$，或使用“插入公式块”。" });
+      el.createEl("p", { text: "未识别到卡片。左键点 Σ 选择公式、知识点或代码模板，填写后保存。" });
     }
     if (!done && plan.binding) {
       const lines = ["预览尚未写入。"];
       if (this.first) lines.push("首次同步会绑定上方 Anki 配置，请确认目标。");
-      if (counts.create) lines.push("新公式标题下会写入隐藏 ID，必要时创建笔记类型和学科牌组。");
+      if (counts.create) lines.push("新卡标题下会写入隐藏 ID，必要时创建笔记类型和学科牌组。");
       lines.push("只更新安全字段，不删除卡片。");
       if (checksMedia) lines.push("确认后也会补齐两端相同字段中缺失的图片和音频。");
       el.createEl("p", { cls: "af-help", text: lines.join("") });
     }
+    if (!done && plan.newKinds?.length)
+      el.createEl("p", {
+        cls: "af-style-info",
+        text: `首次创建${plan.newKinds.map((kind) => "「" + formats[kind].name + "」").join("、")}笔记类型。请核对下方识别到的卡片。`,
+      });
     if (plan.appearance === "upgrade") {
       el.createEl("p", {
         cls: "af-style-info",
         text: done
           ? "已更新默认卡片外观。"
-          : "确认后将更新此笔记类型下所有卡片的原版外观，收紧有序列表和无序列表的间距与缩进。1.0 版卡面还会补上背面搜索按钮和蓝色分区标题。",
+          : "确认后将为原版公式卡加入代码高亮配色。旧版有序列表和无序列表会沿用紧凑排版，1.0 版还会补上背面搜索按钮和蓝色分区标题。",
       });
     } else if (plan.appearance === "custom") {
       el.createEl("p", { cls: "af-help", text: "检测到自定义模板或样式。保留现有卡片外观，仅同步内容。" });
@@ -174,7 +191,7 @@ export class Review extends Modal {
     if (!done && plan.rows.some((row) => row.confirmation))
       el.createEl("p", {
         cls: "af-style-info",
-        text: "请核对来源。未勾选的可疑条目会跳过，其他公式可照常同步。",
+        text: "请核对来源。未勾选的可疑条目会跳过，其他卡片可照常同步。",
       });
     const rows = el.createDiv({ cls: "af-rows" });
     const refresh = () => {
@@ -221,7 +238,7 @@ export class Review extends Modal {
 export function progressNotice() {
   const text = document.createDocumentFragment();
   setIcon(text.createSpan(), "refresh-cw");
-  const status = text.createSpan({ text: " 正在读取公式…" });
+  const status = text.createSpan({ text: " 正在读取卡片…" });
   const notice = new Notice(text, 0);
   return {
     update: (message: string) => {

@@ -1,10 +1,16 @@
 import MarkdownIt, { type Token } from "markdown-it";
 import { UUID, type Content } from "./types";
+import { formats, type CardKind } from "./kinds";
+
+type BodyField = Exclude<Content, "展示名">;
+type PossibleLabel = { field: "推导" | "笔记"; line: number };
 
 export interface Block {
+  kind: CardKind;
   line: number;
   id?: string;
   text: Record<Content, string>;
+  possibleLabels?: PossibleLabel[];
   problem?: string;
 }
 
@@ -16,13 +22,88 @@ export interface DocumentScan {
 
 const marker = /^<!--\s*anki-formula\s*:\s*([^\s]+?)\s*-->$/i;
 const markerPrefix = /^<!--\s*anki-formula\b/i;
+const blockEnd = "<!-- anki-end -->";
 const heading = /^ {0,3}(#{1,6})[ \t]+(.+?)\s*$/;
-const fieldHeading = /^(公式|推导|笔记)[：:]?$/;
-const label = /^(?:\*\*(公式|推导|笔记)[：:]?\*\*\s*[：:]?|(公式|推导|笔记)\s*[：:])\s*(.*)$/;
+const fieldHeading = /^(公式|推导|笔记|要点|说明|用法|示例)[：:]?$/;
+const bold = /^\*\*(公式|推导|笔记|要点|说明|用法|示例)([：:]?)\*\*(.*)$/;
+const inline = /^(公式|推导|笔记|说明|示例)\s*[：:]\s*(.*)$/;
 const formulaStart = /^(?:\$\$|\$(?!\s)(?:\\.|[^\r\n$\\])+\$|\\[\[(]|!\[\[|!\[[^\]]*\]\()/;
 
-export function template(level = 3, title = "公式名称"): string {
-  return `${"#".repeat(level)} ${title}\n\n$$\n\n$$\n\n**推导**\n\n\n**笔记**\n\n`;
+// A bold word at the start of a sentence is ordinary prose. Preserve the
+// original compact formula syntax, including "**公式** $$" on the first line.
+function readLabel(text: string, allowCompactFormula = true): { field: string; value: string } | undefined {
+  const plain = inline.exec(text);
+  if (plain) return { field: plain[1]!, value: plain[2]! };
+  const match = bold.exec(text);
+  if (!match) return;
+  const field = match[1]!;
+  const rest = match[3]!.trimStart();
+  if (rest && !match[2] && !/^[：:]/.test(rest) && !(field === "公式" && allowCompactFormula)) return;
+  return { field, value: rest.replace(/^[：:]\s*/, "") };
+}
+
+function slot(kind: CardKind, label: string): BodyField | undefined {
+  if (label === "笔记") return "笔记";
+  if (label === formats[kind].primary) return "公式";
+  if (label === formats[kind].secondary) return "推导";
+}
+
+export function template(level = 3, title?: string, kind: CardKind = "formula", language = ""): string {
+  const format = formats[kind];
+  const main = kind === "formula" ? "$$\n\n$$" : `**${format.primary}**：\n`;
+  const example = kind === "code" ? "\n```" + language + "\n\n```" : "";
+  return `${"#".repeat(level)} ${title ?? format.title}\n\n${main}\n\n**${format.secondary}**\n${example}\n\n**笔记**\n\n`;
+}
+
+// If there is ordinary prose after the cursor, stop before it. At the end
+// of a note or immediately before a new heading the normal boundary suffices.
+export function insertionEnd(rest: string, level: number, kind: CardKind): string {
+  const first = rest.split(/\r?\n/).find((line) => line.trim());
+  if (!first || first.trim() === blockEnd) return "";
+  const h = heading.exec(first);
+  if (h) {
+    const label = fieldHeading.exec(h[2]!.replace(/[ \t]+#+\s*$/, "").trim());
+    if (h[1]!.length <= level || !label || !slot(kind, label[1]!)) return "";
+  }
+  return blockEnd + "\n\n";
+}
+
+// A new heading must not shorten the body of an existing linked card.
+// Ignore line numbers, template padding and ordinary edits outside the blocks.
+export function insertionProblem(
+  source: string,
+  from: number,
+  to: number,
+  insertion: string,
+): string | undefined {
+  if (!/<!--\s*anki-formula\b/i.test(source)) return;
+  const original = parseDocument(source);
+  if (!original.ids.length) return;
+  // An unfinished fence elsewhere can leave IDs but no readable blocks.
+  // Don't mistake that for a document with no linked cards.
+  if (original.problems.length) {
+    const reason = original.problems[0]!.split("。")[0];
+    return `未插入模板。${reason}。请修复后重试。`;
+  }
+  const before = original.blocks.filter((block) => block.id);
+  const proposed = parseDocument(source.slice(0, from) + insertion + source.slice(to));
+  const after = proposed.blocks.filter((block) => block.id);
+  if (
+    proposed.problems.length ||
+    before.length !== after.length ||
+    before.some((a, i) => {
+      const b = after[i]!;
+      return (
+        a.id !== b.id ||
+        a.kind !== b.kind ||
+        a.text.展示名 !== b.text.展示名 ||
+        a.text.公式 !== b.text.公式 ||
+        a.text.推导 !== b.text.推导 ||
+        a.text.笔记 !== b.text.笔记
+      );
+    })
+  )
+    return "这里插入模板会截断已同步的卡片。请移到卡片末尾或下一个标题前再插入。";
 }
 
 export function idLine(id: string): string {
@@ -68,20 +149,21 @@ structure.block.ruler.before(
     const raw = state.src.slice(state.bMarks[start], state.eMarks[start]);
     const top = !state.blkIndent && !raw.trimStart().startsWith(">");
     const yaml = start === 0 && top && first === "---";
+    const ending = top && first === blockEnd;
     const comment = first.startsWith("%%")
       ? "%%"
-      : first.startsWith("<!--") && !markerPrefix.test(first)
+      : first.startsWith("<!--") && !markerPrefix.test(first) && !ending
         ? "-->"
         : "";
     // Stripping a compact label later must not expose a closing $$ as a new
     // opener. Leave only the label line visible to the field scanner.
     const boundary = top || /^\S/.test(raw);
-    const field = boundary ? label.exec(first) : null;
-    const body = field?.[3] ?? first;
+    const field = boundary ? readLabel(first) : null;
+    const body = field?.value ?? first;
     const math = body.startsWith("$$") ? "$$" : body.startsWith("\\[") ? "\\]" : "";
     // A flush-left field label terminates a list, even without an empty line.
     if (!yaml && !comment && !math) {
-      if (!field && !(boundary && markerPrefix.test(first))) return false;
+      if (!field && !ending && !(boundary && markerPrefix.test(first))) return false;
       if (silent) return true;
       if (!field && !first.includes("-->"))
         (state.env.problems as string[]).push(
@@ -147,7 +229,11 @@ function visibleLines(lines: string[], problems: string[]): (boolean | null)[] {
     ) {
       for (let i = start; i < end; i++) {
         const line = lines[i]!;
-        if (token.type.endsWith("_open") && (markerPrefix.test(line) || label.test(line))) continue;
+        if (
+          token.type.endsWith("_open") &&
+          (markerPrefix.test(line) || readLabel(line) || line === blockEnd)
+        )
+          continue;
         if (visible[i] !== null) visible[i] = false;
       }
     }
@@ -172,10 +258,12 @@ export function parseDocument(source: string): DocumentScan {
         line: number;
         level: number;
         title: string;
+        kind: CardKind;
         id?: string;
-        field: Exclude<Content, "展示名">;
+        field: BodyField;
         seen: Set<string>;
-        values: Record<Exclude<Content, "展示名">, string[]>;
+        possible: PossibleLabel[];
+        values: Record<BodyField, string[]>;
         marked: boolean;
         problem?: string;
       }
@@ -183,21 +271,25 @@ export function parseDocument(source: string): DocumentScan {
 
   function finish() {
     if (!current) return;
-    const { line, title, id, values, marked } = current;
+    const { line, title, id, values, marked, possible, seen, kind } = current;
+    const format = formats[kind];
     const formula = fieldText(values.公式);
     const check = formula.trim();
     if (id || marked || current.problem || formulaStart.test(check)) {
       const empty = !check || /^\$\$\s*\$\$$/.test(check) || /^\\\[\s*\\\]$/.test(check);
       const problem =
         current.problem ??
-        (empty
-          ? "公式为空，请填写公式后重试。"
-          : !title || title === "公式名称"
-            ? "请把标题改为实际的公式名称。"
+        (empty && kind !== "code"
+          ? `${format.primary}为空，请填写${format.primary}后重试。`
+          : !title || title === format.title
+            ? `请把标题改为实际的${format.title}。`
             : undefined);
+      const possibleLabels = possible.filter(({ field }) => !seen.has(field));
       scan.blocks.push({
+        kind,
         line,
         id,
+        ...(possibleLabels.length ? { possibleLabels } : {}),
         text: {
           展示名: title,
           公式: formula,
@@ -214,6 +306,10 @@ export function parseDocument(source: string): DocumentScan {
     const line = lines[i]!,
       t = line.trim();
     if (visible[i] === null) continue;
+    if (visible[i] && t === blockEnd) {
+      finish();
+      continue;
+    }
     if (visible[i] && markerPrefix.test(t)) {
       const id = marker.exec(t)?.[1]?.toLowerCase();
       if (id && UUID.test(id)) scan.ids.push({ id, line: i + 1 });
@@ -232,7 +328,8 @@ export function parseDocument(source: string): DocumentScan {
     const h = visible[i] && heading.exec(line);
     const title = h ? h[2]!.replace(/[ \t]+#+\s*$/, "").trim() : "";
     const sub = h && current && h[1]!.length > current.level && fieldHeading.exec(title);
-    if (h && !sub) {
+    const subField = sub && current ? slot(current.kind, sub[1]!) : undefined;
+    if (h && !subField) {
       finish();
       const level = h[1]!.length;
       if (level >= 2 && level <= 5) {
@@ -240,8 +337,10 @@ export function parseDocument(source: string): DocumentScan {
           line: i + 1,
           level,
           title,
+          kind: "formula",
           field: "公式",
           seen: new Set(),
+          possible: [],
           values: { 公式: [], 推导: [], 笔记: [] },
           marked: false,
         };
@@ -249,16 +348,30 @@ export function parseDocument(source: string): DocumentScan {
       continue;
     }
     if (!current) continue;
-    const m = visible[i] && !/^(?: {4}|\t)/.test(line) && label.exec(t);
-    if (sub || m) {
-      const key = (sub ? sub[1] : m && (m[1] ?? m[2])) as Exclude<Content, "展示名">;
+    const m = visible[i] ? readLabel(t, current.field === "公式" && current.kind === "formula") : undefined;
+    // Only the first bold primary label opts a heading into a non-math
+    // template. Ordinary text, code samples and labels later in a note don't.
+    if (
+      (m?.field === "要点" || m?.field === "用法") &&
+      !current.seen.size &&
+      !current.values.公式.some((s) => s.trim())
+    )
+      current.kind = m.field === "要点" ? "concept" : "code";
+    const key = subField ?? (m && slot(current.kind, m.field));
+    if (key) {
       if (current.seen.has(key) || (key === "公式" && current.values.公式.join("").trim()))
-        current.problem = `“${key}”出现多次，请合并同名字段。`;
+        current.problem = `“${m?.field ?? title}”出现多次，请合并同名字段。`;
       current.seen.add(key);
       current.field = key;
       if (key === "公式") current.marked = true;
-      if (m && m[3]) current.values[key].push(m[3]);
+      if (m?.value) current.values[key].push(m.value);
     } else {
+      // In 1.1.x these prefixes also opened a section without a colon. Retain
+      // the line number so upgrades can protect existing non-empty Anki fields.
+      const old = visible[i] && bold.exec(t);
+      const oldField = old && slot(current.kind, old[1]!);
+      if (oldField === "推导" || oldField === "笔记")
+        current.possible.push({ field: oldField, line: i + 1 });
       current.values[current.field].push(line);
     }
   }

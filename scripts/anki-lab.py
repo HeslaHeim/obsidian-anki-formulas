@@ -77,7 +77,7 @@ def verify():
 def check_review():
     # A fixed read-only probe in the test process. It only records a rendered
     # fixture, never accepts code or paths from the window or over HTTP.
-    for face in ("front", "back", "rich"):
+    for face in ("front", "back", "rich", "code"):
         dest = run / ("review-" + face + ".json")
         if (run / ("inspect-" + face)).is_file() and not dest.exists():
             def record(info, dest=dest):
@@ -96,6 +96,13 @@ def check_review():
                     accent: !!el.querySelector('h1') && getComputedStyle(el.querySelector('h1'),'::after').width==='32px',
                     callouts: el.querySelectorAll('.af-callout').length, folds: Array.from(el.querySelectorAll('details.af-callout'), e => e.open),
                     code: !!el.querySelector('pre code'), mark: !!el.querySelector('mark'), strike: !!el.querySelector('s'),
+                    ...(el.classList.contains('af-code') ? {
+                        literal: el.querySelector('pre code')?.textContent,
+                        syntax: Array.from(el.querySelectorAll('pre code span[class^="hljs-"]'), token => ({
+                            label: token.className, color: getComputedStyle(token).color
+                        })),
+                        playback: !!el.querySelector('.replay-button, audio, video')
+                    } : {}),
                     lists: Array.from(el.querySelectorAll('.af-note .af-text > :is(ol,ul)'), list => {
                         const before = list.previousElementSibling;
                         const next = list.nextElementSibling;

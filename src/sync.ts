@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Anki, NotSent, Rejected, type Remote, type Appearance } from "./anki";
 import { addIds, parseDocument, type Block } from "./parser";
+import { fieldName, kinds, type CardKind } from "./kinds";
 import {
   mediaPass,
   renderBlock,
@@ -55,6 +56,8 @@ export interface Plan {
   guards: string[];
   binding?: Binding;
   appearance?: Appearance;
+  newKinds?: CardKind[];
+  installedKinds?: CardKind[];
   settings: string;
   completed: boolean;
 }
@@ -116,9 +119,9 @@ export class Synchronizer {
 
   private readBatch(rows: Row[]) {
     return this.anki.lookupMany(
-      rows.map(({ id }) => {
+      rows.map(({ id, block }) => {
         const entry = this.state.entries[id];
-        return { id, noteId: entry?.noteId, cardId: entry?.cardId };
+        return { id, kind: block!.kind, noteId: entry?.noteId, cardId: entry?.cardId };
       }),
     );
   }
@@ -187,18 +190,26 @@ export class Synchronizer {
     }
     if (!candidates.some((r) => r.local)) return plan;
     progress?.("正在核对本机 Anki 配置…");
-    plan.binding = await this.anki.inspect(this.state.binding);
+    plan.binding = await this.anki.inspect(
+      this.state.binding,
+      candidates.filter((r) => r.local).map((r) => r.block!.kind),
+    );
     plan.appearance = this.anki.appearance;
+    plan.installedKinds = kinds.filter((kind) => this.anki.hasModel(kind));
     const originals = await this.readBatch(candidates.filter((r) => r.local && r.block?.id));
     // A restored backup may predate ID insertion. A content match can warn
     // about a lost ID, but never authorizes guessing or rebinding an identity.
     const missing = new Map<string, string[]>();
+    const emptyHash = hashField("");
+    // A code card may consist entirely of an example. Empty usage fields
+    // should never match each other when looking for a lost ID.
+    const signature = (exampleOnly: boolean) => ["展示名", exampleOnly ? "推导" : "公式"] as const;
     const key = (path: string, field: string, hash: string) => JSON.stringify([path, field, hash]);
     for (const [id, entry] of Object.entries(this.state.entries)) {
       if (entry.phase === "reserved" || seenAtSource.has(id) || !targets.has(entry.path)) continue;
-      for (const field of ["展示名", "公式"] as const) {
+      for (const field of signature(entry.base.公式 === emptyHash)) {
         const hash = entry.base[field];
-        if (!hash) continue;
+        if (!hash || hash === emptyHash) continue;
         const k = key(entry.path, field, hash);
         if (!missing.has(k)) missing.set(k, []);
         missing.get(k)!.push(id);
@@ -213,19 +224,33 @@ export class Synchronizer {
         const remote = originals.get(row.id);
         if (remote instanceof Error) throw remote;
         classify(row, entry, remote);
-        if (!row.block!.id && row.status === "create") {
+        // An ambiguous old label changes both its own field and the preceding
+        // field. Protect both even if Anki also edited the old section.
+        const oldLabels = row.block!.possibleLabels?.filter(
+          ({ field }) =>
+            row.merge.update.includes(field) ||
+            row.merge.conflict.includes(field) ||
+            (remote && entry?.base[field] && entry.base[field] !== emptyHash),
+        );
+        if (oldLabels?.length) {
+          const lines = oldLabels
+            .map(({ field, line }) => `第 ${line} 行「${fieldName(row.block!.kind, field)}」`)
+            .join("、");
+          row.message = `${lines}后有正文但没有冒号，可能导致内容分错栏。已跳过此卡。若是字段名，请加冒号或换行。若是正文，请另起一行写出要留空的标签。`;
+          row.status = "protected";
+        } else if (!row.block!.id && row.status === "create") {
           const values = row.local.values;
           const ids = [
             ...new Set(
-              (["展示名", "公式"] as const).flatMap(
+              signature(!values.公式).flatMap(
                 (field) => missing.get(key(row.path, field, hashField(values[field]))) ?? [],
               ),
             ),
           ];
           if (ids.length) {
             row.message =
-              "文档里少了已同步的 ID，且这条的名称或公式与原记录相同。若恢复过备份，请先找回原 ID。";
-            row.confirmation = { status: "create", label: "确认这是新公式，另建卡片", ids };
+              "文档里少了已同步的 ID，且这条的标题或正文与原记录相同。若恢复过备份，请先找回原 ID。";
+            row.confirmation = { status: "create", label: "确认这是新内容，另建卡片", ids };
             row.status = "protected";
           }
         } else if (
@@ -235,7 +260,7 @@ export class Synchronizer {
           row.status !== "error"
         ) {
           row.message = `原关联文档为「${entry.path}」。请确认这是移动后的原件。若是副本，请取消并移除副本的 ID。`;
-          row.confirmation = { status: row.status, label: "确认这是原公式，沿用此 ID" };
+          row.confirmation = { status: row.status, label: "确认这是原卡片，沿用此 ID" };
           row.status = "protected";
         }
       } catch (e) {
@@ -243,6 +268,9 @@ export class Synchronizer {
         row.message = errorText(e);
       }
     }
+    plan.newKinds = [
+      ...new Set(candidates.filter((r) => r.status === "create").map((r) => r.block!.kind)),
+    ].filter((kind) => kind !== "formula" && !this.anki.hasModel(kind));
     return plan;
   }
 
@@ -272,9 +300,15 @@ export class Synchronizer {
   async apply(plan: Plan, progress?: (text: string) => void): Promise<Plan> {
     if (!plan.binding || plan.completed) throw new Error("没有待确认的预览，请重新预览。");
     if (plan.settings !== JSON.stringify(this.state.settings)) throw new Error("设置已变化，请重新预览。");
-    await this.anki.inspect(this.state.binding ?? plan.binding);
+    await this.anki.inspect(
+      this.state.binding ?? plan.binding,
+      plan.rows.filter((r) => r.local).map((r) => r.block!.kind),
+    );
     await this.anki.identify(plan.binding);
-    if (this.anki.appearance !== plan.appearance)
+    if (
+      this.anki.appearance !== plan.appearance ||
+      kinds.some((kind) => this.anki.hasModel(kind) !== plan.installedKinds?.includes(kind))
+    )
       throw new Error("预览后 Anki 笔记类型或样式已变化。请重新预览。");
     for (const [path, text] of plan.files) {
       if ((await this.io.read(path)) !== text)
@@ -283,7 +317,9 @@ export class Synchronizer {
 
     if (
       plan.appearance === "upgrade" &&
-      plan.rows.some((r) => r.local && !["error", "protected"].includes(r.status))
+      plan.rows.some(
+        (r) => r.block?.kind === "formula" && r.local && !["error", "protected"].includes(r.status),
+      )
     )
       await this.anki.upgradeAppearance();
     const byFile = new Map<string, Row[]>();
@@ -382,7 +418,8 @@ export class Synchronizer {
             (entry?.base[k] !== hashField(values[k]) ||
               media[k]!.some((asset) => !known?.has(asset.name))))),
     );
-    if (!remote) await this.anki.prepare(deck);
+    const kind = row.block!.kind;
+    if (!remote) await this.anki.prepare(deck, kind);
     if (mediaFields.length) {
       const refreshed = await renderBlock(row.block!, path, this.state.settings, readMedia);
       if (CONTENT.some((k) => values[k] !== refreshed.values[k]))
@@ -410,7 +447,7 @@ export class Synchronizer {
       await this.checkpoint(id, sending);
       try {
         await verifyFile();
-        noteId = await this.anki.add(id, values, deck);
+        noteId = await this.anki.add(id, values, deck, kind);
       } catch (e) {
         if (e instanceof Rejected || e instanceof NotSent) await this.checkpoint(id, entry);
         throw e;
@@ -451,7 +488,7 @@ export class Synchronizer {
     // back fails, preserve the returned note number for safe reconciliation.
     let after: Remote | undefined;
     try {
-      after = row.status === "same" ? before : await this.anki.lookup(id, noteId, before?.cardId);
+      after = row.status === "same" ? before : await this.anki.lookup(id, kind, noteId, before?.cardId);
       if (!after) throw new Error("写后无法核对卡片。已保留原 ID，请重试。");
     } catch (e) {
       if (!remote) await this.checkpoint(id, { path, noteId, phase: "linked", base: hashes(values) });

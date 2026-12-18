@@ -2,7 +2,15 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export async function notices(dir) {
-  const inputs = ["markdown-it", "entities", "linkify-it", "mdurl", "punycode.js", "uc.micro"];
+  const inputs = [
+    "markdown-it",
+    "entities",
+    "linkify-it",
+    "mdurl",
+    "punycode.js",
+    "uc.micro",
+    "highlight.js",
+  ];
   const sections = ["Third-party software included in anki-formulas/main.js"];
   for (const name of inputs) {
     const root = join("node_modules", name);

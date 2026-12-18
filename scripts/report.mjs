@@ -34,9 +34,15 @@ run.ankiConnectSha256 = sha(await readFile(join(lab, "downloads/AnkiConnect.anki
 await writeFile(join(results, "desktop.json"), JSON.stringify(run, null, 2) + "\n");
 await copyFile(join(report, "review.json"), join(results, "review.json"));
 await copyFile(join(report, "rich-review.json"), join(results, "rich-review.json"));
+await copyFile(join(report, "code-review.json"), join(results, "code-review.json"));
 await copyFile(join(layout, "layout.json"), join(results, "layout.json"));
 for (const name of [
   "preview",
+  "template-menu",
+  "code-preview",
+  "ribbon-menu",
+  "ribbon-template",
+  "folder-preview",
   "first-sync",
   "conflict",
   "settings",
@@ -48,6 +54,11 @@ for (const name of [
   await copyFile(join(report, name + ".png"), join(dest, name + ".png"));
 for (const name of [
   "phone-front",
+  "phone-python",
+  "phone-matlab",
+  "phone-concept",
+  "light-python",
+  "light-matlab",
   "phone-back",
   "phone-closed",
   "phone-rich",
